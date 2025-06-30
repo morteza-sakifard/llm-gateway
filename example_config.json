@@ -10,11 +10,13 @@
   },
   "models": {
     "mock": {
-      "providers": {
-        "name": "mock",
-        "url": "http://localhost:8003",
-        "token": "vllm-token-3"
-      }
+      "providers": [
+        {
+          "name": "mock",
+          "url": "http://path.to.model.com/",
+          "token": "vllm-token-3"
+        }
+      ]
     }
   }
 }

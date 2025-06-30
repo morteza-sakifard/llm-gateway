@@ -1,93 +1,104 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 )
 
-type VLLMProxy struct {
-	backends []VLLMBackend
-	counter  map[string]int
-	mutex    sync.Mutex
+type BackendProxy struct {
+	Models  map[string]ModelConfig
+	Counter map[string]int
+	Mutex   sync.Mutex
 }
 
-func NewVLLMProxy(backends []VLLMBackend) *VLLMProxy {
-	return &VLLMProxy{
-		backends: backends,
-		counter:  make(map[string]int),
+func NewBackendProxy(models map[string]ModelConfig) *BackendProxy {
+	return &BackendProxy{
+		Models:  models,
+		Counter: make(map[string]int),
 	}
 }
 
-func (p *VLLMProxy) getNextBackend(llmID string) *VLLMBackend {
-	p.mutex.Lock()
-	defer p.mutex.Unlock()
+func (p *BackendProxy) getNextProvider(id string) *ProviderConfig {
+	p.Mutex.Lock()
+	defer p.Mutex.Unlock()
 
-	// Filter backends for this LLM
-	var candidates []VLLMBackend
-	for _, b := range p.backends {
-		if b.LLMID == llmID {
-			candidates = append(candidates, b)
-		}
-	}
-
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	idx := p.counter[llmID] % len(candidates)
-	p.counter[llmID]++
-	return &candidates[idx]
+	providerID := p.Counter[id] % len(p.Models[id].Providers)
+	p.Counter[id]++
+	return &p.Models[id].Providers[providerID]
 }
 
-func (p *VLLMProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http.HandlerFunc {
+func (p *BackendProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		apiKey := r.Header.Get("Authorization")
-		userCfg, exists := cfg.UserTokens[apiKey]
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		user, exists := cfg.Users[token]
 		if !exists {
-			http.Error(w, "Invalid API Key", http.StatusUnauthorized)
+			http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 			return
 		}
 
-		// Expect path like: /v1/{llmID}/rest/of/path
-		pathParts := strings.SplitN(r.URL.Path, "/", 4)
-		if len(pathParts) < 3 {
-			http.Error(w, "Invalid LLM path", http.StatusBadRequest)
+		// Read the original request body
+		bodyBytes, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+		r.Body.Close()
+
+		// Parse JSON to extract the "model" field
+		var bodyData map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &bodyData); err != nil {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 			return
 		}
 
-		llmID := pathParts[2]
+		modelNameRaw, ok := bodyData["model"]
+		if !ok {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+
+		modelName, ok := modelNameRaw.(string)
+		if !ok {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+
+		// Check if user is allowed to use this model
 		allowed := false
-		for _, llm := range userCfg.EnabledLLMs {
-			if llm == llmID {
+		for _, allowedModel := range user.Models {
+			if allowedModel == modelName {
 				allowed = true
 				break
 			}
 		}
-
 		if !allowed {
-			http.Error(w, "LLM not allowed for this user", http.StatusForbidden)
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			return
 		}
 
-		backend := p.getNextBackend(llmID)
+		backend := p.getNextProvider(modelName)
 		if backend == nil {
-			http.Error(w, "No backend available for LLM", http.StatusServiceUnavailable)
+			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 			return
 		}
 
-		// Rewrite path: remove /v1/{llmID} prefix before forwarding
-		targetPath := ""
-		if len(pathParts) == 4 {
-			targetPath += pathParts[3]
+		// Change public model name with internal
+		bodyData["model"] = backend.Name
+		body, err := json.Marshal(bodyData)
+		if err != nil {
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
 		}
 
-		targetURL, _ := url.Parse(backend.URL + targetPath)
-		req, err := http.NewRequest(r.Method, targetURL.String(), r.Body)
+		targetURL := backend.URL + r.URL.Path
+		req, err := http.NewRequest(r.Method, targetURL, bytes.NewReader(body))
+
 		if err != nil {
-			http.Error(w, "Bad Gateway", http.StatusBadGateway)
+			http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
 			return
 		}
 
@@ -97,11 +108,11 @@ func (p *VLLMProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http.Ha
 				req.Header.Add(name, value)
 			}
 		}
-		req.Header.Set("Authorization", backend.Token)
+		req.Header.Set("Authorization", "Bearer "+backend.Token)
 
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
-			http.Error(w, "Backend Error", http.StatusBadGateway)
+			http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
 			return
 		}
 		defer resp.Body.Close()

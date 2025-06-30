@@ -20,7 +20,7 @@ type UserConfig struct {
 }
 
 type ModelConfig struct {
-	Providers ProviderConfig `json:"providers"`
+	Providers []ProviderConfig `json:"providers"`
 }
 
 type ProviderConfig struct {

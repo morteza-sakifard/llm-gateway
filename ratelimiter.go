@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"sync"
 	"time"
 )
@@ -24,13 +25,13 @@ func NewRateLimiterStore(cfg *Config) *RateLimiterStore {
 	}
 }
 
-func (rl *RateLimiterStore) AllowRequest(apiKey string, tokensUsed int) (bool, string) {
+func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 	rl.Lock()
 	defer rl.Unlock()
 
-	userConfig, exists := rl.Config.UserTokens[apiKey]
+	userConfig, exists := rl.Config.Users[apiKey]
 	if !exists {
-		return false, "Invalid API Key"
+		return false, http.StatusUnauthorized
 	}
 
 	usage, exists := rl.Store[apiKey]
@@ -45,15 +46,15 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string, tokensUsed int) (bool, s
 		usage = rl.Store[apiKey]
 	}
 
-	if usage.RequestCount >= userConfig.RateLimitPerMinute {
-		return false, "Rate limit exceeded"
+	if usage.RequestCount >= userConfig.Limit {
+		return false, http.StatusTooManyRequests
 	}
 
-	if usage.TokenUsage+tokensUsed > userConfig.HourlyBudgetTokens {
-		return false, "Hourly token budget exceeded"
+	if usage.TokenUsage > userConfig.Budget {
+		return false, http.StatusTooManyRequests
 	}
 
 	usage.RequestCount++
-	usage.TokenUsage += tokensUsed
-	return true, ""
+	// TODO: implement token usage update after request is responded
+	return true, http.StatusOK
 }

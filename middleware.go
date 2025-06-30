@@ -2,22 +2,22 @@ package main
 
 import (
 	"net/http"
+	"strings"
 )
 
 func AuthMiddleware(limiter *RateLimiterStore, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		apiKey := r.Header.Get("Authorization")
-		if apiKey == "" {
-			http.Error(w, "Missing API Key", http.StatusUnauthorized)
+		auth := r.Header.Get("Authorization")
+		if !strings.HasPrefix(auth, "Bearer ") {
+			http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 			return
 		}
 
-		// For demo: assume every request "uses" 500 tokens
-		requestedTokens := 500
+		token := strings.TrimPrefix(auth, "Bearer ")
 
-		allowed, reason := limiter.AllowRequest(apiKey, requestedTokens)
+		allowed, reason := limiter.AllowRequest(token)
 		if !allowed {
-			http.Error(w, reason, http.StatusTooManyRequests)
+			http.Error(w, http.StatusText(reason), reason)
 			return
 		}
 

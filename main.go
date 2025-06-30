@@ -22,6 +22,6 @@ func main() {
 	r := SetupRouter(cfg, limiterStore)
 
 	// Start HTTP server
-	log.Println("Proxy server started on ")
+	log.Printf("Proxy server started on %s\n", cfg.Listen)
 	log.Fatal(http.ListenAndServe(cfg.Listen, r))
 }

@@ -14,7 +14,7 @@ func SetupRouter(cfg *Config, limiter *RateLimiterStore) http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Logger)
 
-	proxy := NewVLLMProxy(cfg.VLLMBackends)
+	proxy := NewBackendProxy(cfg.Models)
 
 	r.Use(func(next http.Handler) http.Handler {
 		return AuthMiddleware(limiter, next)
