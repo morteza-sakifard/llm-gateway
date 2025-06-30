@@ -4,21 +4,32 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 type BackendProxy struct {
 	Models  map[string]ModelConfig
 	Counter map[string]int
 	Mutex   sync.Mutex
+	Client  *http.Client
 }
 
 func NewBackendProxy(models map[string]ModelConfig) *BackendProxy {
 	return &BackendProxy{
 		Models:  models,
 		Counter: make(map[string]int),
+		Client: &http.Client{
+			Transport: &http.Transport{
+				MaxIdleConns:        400,
+				MaxIdleConnsPerHost: 200,
+				IdleConnTimeout:     120 * time.Second,
+			},
+			Timeout: 60 * time.Second,
+		},
 	}
 }
 
@@ -99,6 +110,7 @@ func (p *BackendProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http
 
 		if err != nil {
 			http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
+			log.Println(err)
 			return
 		}
 
@@ -110,9 +122,10 @@ func (p *BackendProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http
 		}
 		req.Header.Set("Authorization", "Bearer "+backend.Token)
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := p.Client.Do(req)
 		if err != nil {
 			http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
+			log.Println(err)
 			return
 		}
 		defer resp.Body.Close()
