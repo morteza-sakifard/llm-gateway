@@ -1,31 +1,20 @@
 {
-  "user_tokens": {
-    "user-token-abc": {
-      "rate_limit_per_minute": 10,
-      "hourly_budget_tokens": 10000,
-      "enabled_llms": ["llm1", "llm2"]
-    },
-    "user-token-def": {
-      "rate_limit_per_minute": 20,
-      "hourly_budget_tokens": 20000,
-      "enabled_llms": ["llm2"]
+  "listen": ":8080",
+  "debug": true,
+  "users": {
+    "token": {
+      "limit": 10,
+      "budget": 10000,
+      "models": ["mock"]
     }
   },
-  "vllm_backends": [
-    {
-      "url": "http://localhost:8001",
-      "token": "vllm-token-1",
-      "llm_id": "llm1"
-    },
-    {
-      "url": "http://localhost:8002",
-      "token": "vllm-token-2",
-      "llm_id": "llm2"
-    },
-    {
-      "url": "http://localhost:8003",
-      "token": "vllm-token-3",
-      "llm_id": "llm1"
+  "models": {
+    "mock": {
+      "providers": {
+        "name": "mock",
+        "url": "http://localhost:8003",
+        "token": "vllm-token-3"
+      }
     }
-  ]
+  }
 }

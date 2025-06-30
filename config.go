@@ -2,40 +2,46 @@ package main
 
 import (
 	"encoding/json"
-	"log"
+	"fmt"
 	"os"
 )
 
-type UserConfig struct {
-	RateLimitPerMinute int      `json:"rate_limit_per_minute"`
-	HourlyBudgetTokens int      `json:"hourly_budget_tokens"`
-	EnabledLLMs        []string `json:"enabled_llms"`
+type Config struct {
+	Listen string                 `json:"listen"`
+	Debug  bool                   `json:"debug"`
+	Users  map[string]UserConfig  `json:"users"`
+	Models map[string]ModelConfig `json:"models"`
 }
 
-type VLLMBackend struct {
+type UserConfig struct {
+	Limit  int      `json:"limit"`
+	Budget int      `json:"budget"`
+	Models []string `json:"models"`
+}
+
+type ModelConfig struct {
+	Providers ProviderConfig `json:"providers"`
+}
+
+type ProviderConfig struct {
+	Name  string `json:"name"`
 	URL   string `json:"url"`
 	Token string `json:"token"`
-	LLMID string `json:"llm_id"`
 }
 
-type Config struct {
-	UserTokens   map[string]UserConfig `json:"user_tokens"`
-	VLLMBackends []VLLMBackend         `json:"vllm_backends"`
-}
-
-func LoadConfig() *Config {
-	file, err := os.Open("config.json")
+// LoadConfig reads and parses the config.json file
+func LoadConfig(path string) (*Config, error) {
+	file, err := os.Open(path)
 	if err != nil {
-		log.Fatalf("Error loading config.json: %v", err)
+		return nil, fmt.Errorf("failed to open config file: %w", err)
 	}
 	defer file.Close()
 
 	decoder := json.NewDecoder(file)
 	var cfg Config
 	if err := decoder.Decode(&cfg); err != nil {
-		log.Fatalf("Error parsing config.json: %v", err)
+		return nil, fmt.Errorf("failed to decode config JSON: %w", err)
 	}
 
-	log.Printf("Loaded %d user tokens and %d VLLM backends from config", len(cfg.UserTokens), len(cfg.VLLMBackends))
-	return &cfg
+	return &cfg, nil
 }

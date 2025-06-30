@@ -6,8 +6,14 @@ import (
 )
 
 func main() {
-	// Load config
-	cfg := LoadConfig()
+	cfg, err := LoadConfig("config.json")
+	if err != nil {
+		log.Fatalf("Config load error: %v", err)
+	}
+
+	if cfg.Debug {
+		log.Printf("Loaded config: %+v\n", cfg)
+	}
 
 	// Initialize in-memory rate limiter store
 	limiterStore := NewRateLimiterStore(cfg)
@@ -16,6 +22,6 @@ func main() {
 	r := SetupRouter(cfg, limiterStore)
 
 	// Start HTTP server
-	log.Println("Proxy server started on :8080")
-	log.Fatal(http.ListenAndServe(":8080", r))
+	log.Println("Proxy server started on ")
+	log.Fatal(http.ListenAndServe(cfg.Listen, r))
 }
