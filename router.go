@@ -4,10 +4,16 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 )
 
 func SetupRouter(cfg *Config, limiter *RateLimiterStore) http.Handler {
 	r := chi.NewRouter()
+
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.Logger)
+
 	proxy := NewVLLMProxy(cfg.VLLMBackends)
 
 	r.Use(func(next http.Handler) http.Handler {

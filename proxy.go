@@ -79,9 +79,9 @@ func (p *VLLMProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http.Ha
 		}
 
 		// Rewrite path: remove /v1/{llmID} prefix before forwarding
-		targetPath := "/v1"
+		targetPath := ""
 		if len(pathParts) == 4 {
-			targetPath += "/" + pathParts[3]
+			targetPath += pathParts[3]
 		}
 
 		targetURL, _ := url.Parse(backend.URL + targetPath)
