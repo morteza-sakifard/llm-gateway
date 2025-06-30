@@ -12,7 +12,7 @@ func main() {
 	}
 
 	if cfg.Debug {
-		log.Printf("Loaded config: %+v\n", cfg)
+		log.Println("Loaded config: config.json")
 	}
 
 	// Initialize in-memory rate limiter store
