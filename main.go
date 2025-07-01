@@ -10,10 +10,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Config load error: %v", err)
 	}
-
-	if cfg.Debug {
-		log.Println("Loaded config: config.json")
-	}
+	log.Println("Loaded config: config.json")
 
 	// Initialize in-memory rate limiter store
 	limiterStore := NewRateLimiterStore(cfg)

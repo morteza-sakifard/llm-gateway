@@ -10,9 +10,11 @@ import (
 func SetupRouter(cfg *Config, limiter *RateLimiterStore) http.Handler {
 	r := chi.NewRouter()
 
-	r.Use(middleware.RealIP)
-	r.Use(middleware.Recoverer)
-	r.Use(middleware.Logger)
+	if cfg.Debug {
+		r.Use(middleware.RealIP)
+		r.Use(middleware.Recoverer)
+		r.Use(middleware.Logger)
+	}
 
 	proxy := NewBackendProxy(cfg.Models)
 
