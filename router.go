@@ -18,7 +18,6 @@ func SetupRouter(cfg *Config, limiter *RateLimiterStore) http.Handler {
 		r.Use(middleware.Logger)
 	}
 
-	// Add timeout middleware with longer timeout for LLM requests
 	r.Use(middleware.Timeout(300 * time.Second))
 
 	proxy := NewBackendProxy(cfg.Models)
@@ -27,16 +26,9 @@ func SetupRouter(cfg *Config, limiter *RateLimiterStore) http.Handler {
 		return AuthMiddleware(limiter, next)
 	})
 
-	// Optimized routing
 	r.Route("/v1", func(r chi.Router) {
 		r.Post("/*", proxy.ProxyHandler(cfg, limiter))
 		r.Get("/*", proxy.ProxyHandler(cfg, limiter))
-	})
-
-	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
 	})
 
 	return r

@@ -129,6 +129,7 @@ func (p *BackendProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http
 		}
 
 		// Replace model name with backend model name
+		originalModelName := modelName
 		bodyData["model"] = backend.Name
 
 		// Marshal the modified request body
@@ -164,14 +165,14 @@ func (p *BackendProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http
 
 		// Handle streaming response
 		if isStreaming {
-			p.handleStreamingResponse(w, resp)
+			p.handleStreamingResponse(w, resp, token, originalModelName, limiter)
 		} else {
-			p.handleChatResponse(w, resp)
+			p.handleChatResponse(w, resp, token, originalModelName, limiter)
 		}
 	}
 }
 
-func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http.Response) {
+func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http.Response, token, modelName string, limiter *RateLimiterStore) {
 	// Set headers for streaming
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -204,6 +205,16 @@ func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http
 			continue
 		}
 
+		// Check for usage information in streaming response
+		if strings.HasPrefix(line, "data: ") && !strings.HasPrefix(line, "data: [DONE]") {
+			if promptTokens, completionTokens, hasUsage, err := limiter.parseUsageFromStreamChunk(line); err == nil && hasUsage {
+				// Update token usage
+				if err := limiter.UpdateTokenUsage(token, promptTokens, completionTokens, modelName); err != nil {
+					log.Printf("Error updating token usage: %v", err)
+				}
+			}
+		}
+
 		// Write the line to the response
 		if _, err := w.Write([]byte(line + "\n")); err != nil {
 			log.Printf("Error writing streaming response: %v", err)
@@ -224,15 +235,32 @@ func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http
 	}
 }
 
-func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Response) {
+func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Response, token, modelName string, limiter *RateLimiterStore) {
+	// Read response body first to extract usage information
+	responseBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		log.Printf("Error reading response body: %v", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	// Extract usage information and update token usage
+	if promptTokens, completionTokens, err := limiter.parseUsageFromResponse(responseBody); err == nil {
+		if err := limiter.UpdateTokenUsage(token, promptTokens, completionTokens, modelName); err != nil {
+			log.Printf("Error updating token usage: %v", err)
+		}
+	} else {
+		log.Printf("Error parsing usage from response: %v", err)
+	}
+
 	// Copy response headers
 	for name, values := range resp.Header {
 		w.Header()[name] = values
 	}
 	w.WriteHeader(resp.StatusCode)
 
-	// Stream response body efficiently
-	if _, err := io.Copy(w, resp.Body); err != nil {
-		log.Printf("Error copying response body: %v", err)
+	// Write response body
+	if _, err := w.Write(responseBody); err != nil {
+		log.Printf("Error writing response body: %v", err)
 	}
 }
