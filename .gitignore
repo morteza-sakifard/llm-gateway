@@ -1,5 +1,4 @@
-*.json
 .idea
+.venv
 gateway
-*.sum
-*.sh
+config.json
