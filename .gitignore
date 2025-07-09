@@ -2,3 +2,4 @@
 .venv
 gateway
 config.json
+*.sum

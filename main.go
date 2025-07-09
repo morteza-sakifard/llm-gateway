@@ -1,3 +1,4 @@
+// main.go (updated)
 package main
 
 import (
@@ -17,11 +18,17 @@ func main() {
 	}
 	log.Println("Loaded config: config.json")
 
-	// Initialize in-memory rate limiter store
-	limiterStore := NewRateLimiterStore(cfg)
+	// Get Redis client
+	redisClient := GetRedisClient()
+	if redisClient == nil {
+		log.Fatal("Failed to get Redis client")
+	}
+
+	// Initialize Redis-based rate limiter store
+	limiterStore := NewRateLimiterStore(redisClient)
 
 	// Set up router
-	r := SetupRouter(cfg, limiterStore)
+	r := SetupRouter(limiterStore)
 
 	// Create optimized HTTP server
 	server := &http.Server{

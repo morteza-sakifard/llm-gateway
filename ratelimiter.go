@@ -2,22 +2,18 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
-	"sync"
 	"time"
 )
 
 type UserUsage struct {
-	RequestCount  int64
-	TokenUsage    int64
-	LastResetTime time.Time
-	mu            sync.RWMutex
+	RequestCount  int64     `json:"request_count"`
+	TokenUsage    int64     `json:"token_usage"`
+	LastResetTime time.Time `json:"last_reset_time"`
 }
 
 type RateLimiterStore struct {
-	Store  sync.Map
-	Config *Config
+	Redis *RedisConfig
 }
 
 type UsageResponse struct {
@@ -48,37 +44,34 @@ type StreamingUsage struct {
 	Usage   UsageResponse `json:"usage"`
 }
 
-func NewRateLimiterStore(cfg *Config) *RateLimiterStore {
+func NewRateLimiterStore(redis *RedisConfig) *RateLimiterStore {
 	return &RateLimiterStore{
-		Config: cfg,
+		Redis: redis,
 	}
 }
 
 func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
-	userConfig, exists := rl.Config.Users[apiKey]
-	if !exists {
+	// Get user config from Redis
+	userConfig, err := rl.Redis.GetUser(apiKey)
+	if err != nil {
 		return false, http.StatusUnauthorized
+	}
+
+	// Get user usage from Redis
+	usage, err := rl.Redis.GetUserUsage(apiKey)
+	if err != nil {
+		return false, http.StatusInternalServerError
 	}
 
 	now := time.Now()
 
-	// Load or create user usage with sync.Map
-	value, _ := rl.Store.LoadOrStore(apiKey, &UserUsage{
-		RequestCount:  0,
-		TokenUsage:    0,
-		LastResetTime: now,
-	})
-
-	usage := value.(*UserUsage)
-
-	usage.mu.Lock()
-	defer usage.mu.Unlock()
-
 	// Check if we need to reset counters
 	if now.Sub(usage.LastResetTime) > time.Hour {
+		if err := rl.Redis.ResetUserUsage(apiKey); err != nil {
+			return false, http.StatusInternalServerError
+		}
 		usage.RequestCount = 0
 		usage.TokenUsage = 0
-		usage.LastResetTime = now
 	}
 
 	if usage.RequestCount >= int64(userConfig.Limit) {
@@ -89,44 +82,38 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 		return false, http.StatusTooManyRequests
 	}
 
-	usage.RequestCount++
+	// Increment request count
+	if err := rl.Redis.IncrementRequestCount(apiKey); err != nil {
+		return false, http.StatusInternalServerError
+	}
+
 	return true, http.StatusOK
 }
 
-// Calculate cost in cents based on token usage
 func (rl *RateLimiterStore) calculateCost(promptTokens, completionTokens int, modelName string) int64 {
-	pricing := rl.Config.Models[modelName].Pricing
+	model, err := rl.Redis.GetModel(modelName)
+	if err != nil {
+		// Fallback to default pricing if model not found
+		inputCost := (float64(promptTokens) / 1000.0) * defaultPricing.InputTokenPrice
+		outputCost := (float64(completionTokens) / 1000.0) * defaultPricing.OutputTokenPrice
+		return int64((inputCost + outputCost) * 100)
+	}
 
-	fmt.Println("Calculating cost for ", modelName)
-	fmt.Println("pricing", pricing)
-	fmt.Println("completion tokens", completionTokens)
-	fmt.Println("prompt tokens", promptTokens)
+	pricing := model.Pricing
+	if pricing == nil {
+		pricing = &defaultPricing
+	}
 
 	inputCost := (float64(promptTokens) / 1000.0) * pricing.InputTokenPrice
 	outputCost := (float64(completionTokens) / 1000.0) * pricing.OutputTokenPrice
-
 	totalCost := inputCost + outputCost
 
-	// Convert to cents (multiply by 100)
 	return int64(totalCost * 100)
 }
 
 func (rl *RateLimiterStore) UpdateTokenUsage(apiKey string, promptTokens, completionTokens int, modelName string) error {
-	value, exists := rl.Store.Load(apiKey)
-	if !exists {
-		return nil // User not found, skip update
-	}
-
-	usage := value.(*UserUsage)
 	cost := rl.calculateCost(promptTokens, completionTokens, modelName)
-
-	fmt.Println("cost", cost)
-
-	usage.mu.Lock()
-	defer usage.mu.Unlock()
-
-	usage.TokenUsage += cost
-	return nil
+	return rl.Redis.IncrementTokenUsage(apiKey, cost)
 }
 
 func (rl *RateLimiterStore) parseUsageFromResponse(responseBody []byte) (int, int, error) {
@@ -139,12 +126,10 @@ func (rl *RateLimiterStore) parseUsageFromResponse(responseBody []byte) (int, in
 }
 
 func (rl *RateLimiterStore) parseUsageFromStreamChunk(line string) (int, int, bool, error) {
-	// Remove "data: " prefix if present
 	if len(line) > 6 && line[:6] == "data: " {
 		line = line[6:]
 	}
 
-	// Skip [DONE] messages
 	if line == "[DONE]" {
 		return 0, 0, false, nil
 	}
@@ -154,7 +139,6 @@ func (rl *RateLimiterStore) parseUsageFromStreamChunk(line string) (int, int, bo
 		return 0, 0, false, err
 	}
 
-	// Check if this chunk contains usage information
 	if chunk.Usage.TotalTokens > 0 {
 		return chunk.Usage.PromptTokens, chunk.Usage.CompletionTokens, true, nil
 	}
@@ -163,14 +147,10 @@ func (rl *RateLimiterStore) parseUsageFromStreamChunk(line string) (int, int, bo
 }
 
 func (rl *RateLimiterStore) GetUserUsage(apiKey string) (int64, int64, error) {
-	value, exists := rl.Store.Load(apiKey)
-	if !exists {
-		return 0, 0, nil
+	usage, err := rl.Redis.GetUserUsage(apiKey)
+	if err != nil {
+		return 0, 0, err
 	}
-
-	usage := value.(*UserUsage)
-	usage.mu.RLock()
-	defer usage.mu.RUnlock()
 
 	return usage.RequestCount, usage.TokenUsage, nil
 }

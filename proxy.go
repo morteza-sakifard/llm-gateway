@@ -9,27 +9,18 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
 type BackendProxy struct {
-	Models     map[string]ModelConfig
-	Counters   map[string]*uint64
+	Redis      *RedisConfig
 	Client     *http.Client
 	bufferPool sync.Pool
 }
 
-func NewBackendProxy(models map[string]ModelConfig) *BackendProxy {
-	counters := make(map[string]*uint64)
-	for modelName := range models {
-		counter := uint64(0)
-		counters[modelName] = &counter
-	}
-
+func NewBackendProxy(redis *RedisConfig) *BackendProxy {
 	return &BackendProxy{
-		Models:   models,
-		Counters: counters,
+		Redis: redis,
 		Client: &http.Client{
 			Transport: &http.Transport{
 				MaxIdleConns:           1000,
@@ -37,34 +28,44 @@ func NewBackendProxy(models map[string]ModelConfig) *BackendProxy {
 				IdleConnTimeout:        300 * time.Second,
 				DisableKeepAlives:      false,
 				DisableCompression:     false,
-				WriteBufferSize:        32 * 1024, // 32KB write buffer
-				ReadBufferSize:         32 * 1024, // 32KB read buffer
-				MaxResponseHeaderBytes: 64 * 1024, // 64KB max response headers
+				WriteBufferSize:        32 * 1024,
+				ReadBufferSize:         32 * 1024,
+				MaxResponseHeaderBytes: 64 * 1024,
 			},
 			Timeout: 120 * time.Second,
 		},
 		bufferPool: sync.Pool{
 			New: func() interface{} {
-				return make([]byte, 0, 4096) // Pre-allocate 4KB buffers
+				return make([]byte, 0, 4096)
 			},
 		},
 	}
 }
 
 func (p *BackendProxy) getNextProvider(modelName string) *ProviderConfig {
-	counter := p.Counters[modelName]
-	providers := p.Models[modelName].Providers
+	model, err := p.Redis.GetModel(modelName)
+	if err != nil {
+		log.Printf("Error getting model %s: %v", modelName, err)
+		return nil
+	}
 
-	providerID := atomic.AddUint64(counter, 1) % uint64(len(providers))
+	counter, err := p.Redis.IncrementProviderCounter(modelName)
+	if err != nil {
+		log.Printf("Error incrementing provider counter for %s: %v", modelName, err)
+		return &model.Providers[0] // Fallback to first provider
+	}
+
+	providers := model.Providers
+	providerID := (counter - 1) % uint64(len(providers))
 	return &providers[providerID]
 }
 
-func (p *BackendProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http.HandlerFunc {
+func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Fast path: check authorization first
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		user, exists := cfg.Users[token]
-		if !exists {
+		user, err := p.Redis.GetUser(token)
+		if err != nil {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}

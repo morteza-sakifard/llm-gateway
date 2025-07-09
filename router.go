@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"time"
 
@@ -8,10 +9,16 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-func SetupRouter(cfg *Config, limiter *RateLimiterStore) http.Handler {
+func SetupRouter(limiter *RateLimiterStore) http.Handler {
 	r := chi.NewRouter()
 
-	if cfg.Debug {
+	// Get config from Redis for debug setting
+	cfg, err := GetRedisClient().GetConfig()
+	if err != nil {
+		log.Println("Warning: Could not get config from Redis, using default settings")
+	}
+
+	if cfg != nil && cfg.Debug {
 		r.Use(middleware.RealIP)
 		r.Use(middleware.Recoverer)
 		r.Use(middleware.RequestID)
@@ -20,15 +27,15 @@ func SetupRouter(cfg *Config, limiter *RateLimiterStore) http.Handler {
 
 	r.Use(middleware.Timeout(300 * time.Second))
 
-	proxy := NewBackendProxy(cfg.Models)
+	proxy := NewBackendProxy(GetRedisClient())
 
 	r.Use(func(next http.Handler) http.Handler {
 		return AuthMiddleware(limiter, next)
 	})
 
 	r.Route("/v1", func(r chi.Router) {
-		r.Post("/*", proxy.ProxyHandler(cfg, limiter))
-		r.Get("/*", proxy.ProxyHandler(cfg, limiter))
+		r.Post("/*", proxy.ProxyHandler(limiter))
+		r.Get("/*", proxy.ProxyHandler(limiter))
 	})
 
 	return r
