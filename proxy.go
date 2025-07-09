@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -80,25 +81,24 @@ func (p *BackendProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http
 		}
 		r.Body.Close()
 
-		// Fast JSON parsing - only extract model field
-		var bodyData struct {
-			Model string `json:"model"`
-		}
-
+		// Parse the full request body to check for streaming
+		var bodyData map[string]interface{}
 		if err := json.Unmarshal(bodyBytes, &bodyData); err != nil {
 			http.Error(w, "Bad Request", http.StatusBadRequest)
 			return
 		}
 
-		if bodyData.Model == "" {
-			http.Error(w, "Bad Request", http.StatusBadRequest)
+		// Extract model name
+		modelName, ok := bodyData["model"].(string)
+		if !ok || modelName == "" {
+			http.Error(w, "Bad Request: model field is required", http.StatusBadRequest)
 			return
 		}
 
 		// Check if user is allowed to use this model
 		allowed := false
 		for _, allowedModel := range user.Models {
-			if allowedModel == bodyData.Model {
+			if allowedModel == modelName {
 				allowed = true
 				break
 			}
@@ -108,21 +108,31 @@ func (p *BackendProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http
 			return
 		}
 
-		backend := p.getNextProvider(bodyData.Model)
+		backend := p.getNextProvider(modelName)
 		if backend == nil {
 			http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
 			return
 		}
 
-		// Modify request body efficiently
-		var fullBodyData map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &fullBodyData); err != nil {
-			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-			return
+		// Check if streaming is enabled
+		isStreaming := false
+		if stream, ok := bodyData["stream"].(bool); ok && stream {
+			isStreaming = true
 		}
 
-		fullBodyData["model"] = backend.Name
-		body, err := json.Marshal(fullBodyData)
+		// Set stream in the main request body if streaming is detected
+		if isStreaming {
+			bodyData["stream"] = true
+			bodyData["stream_options"] = map[string]interface{}{
+				"include_usage": true,
+			}
+		}
+
+		// Replace model name with backend model name
+		bodyData["model"] = backend.Name
+
+		// Marshal the modified request body
+		body, err := json.Marshal(bodyData)
 		if err != nil {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
@@ -141,6 +151,7 @@ func (p *BackendProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http
 		req.Header = r.Header.Clone()
 		req.Header.Set("Authorization", "Bearer "+backend.Token)
 		req.Header.Set("Content-Length", string(rune(len(body))))
+		req.Header.Set("Content-Type", "application/json")
 
 		// Make request
 		resp, err := p.Client.Do(req)
@@ -151,13 +162,77 @@ func (p *BackendProxy) ProxyHandler(cfg *Config, limiter *RateLimiterStore) http
 		}
 		defer resp.Body.Close()
 
-		// Copy response headers
-		for name, values := range resp.Header {
+		// Handle streaming response
+		if isStreaming {
+			p.handleStreamingResponse(w, resp)
+		} else {
+			p.handleChatResponse(w, resp)
+		}
+	}
+}
+
+func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http.Response) {
+	// Set headers for streaming
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+
+	// Copy other headers from response
+	for name, values := range resp.Header {
+		if name != "Content-Type" && name != "Content-Length" && name != "Transfer-Encoding" {
 			w.Header()[name] = values
 		}
-		w.WriteHeader(resp.StatusCode)
+	}
 
-		// Stream response body efficiently
-		io.Copy(w, resp.Body)
+	w.WriteHeader(resp.StatusCode)
+
+	// Create a scanner to read line by line
+	scanner := bufio.NewScanner(resp.Body)
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		log.Println("Streaming not supported")
+		return
+	}
+
+	for scanner.Scan() {
+		line := scanner.Text()
+
+		// Skip empty lines
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+
+		// Write the line to the response
+		if _, err := w.Write([]byte(line + "\n")); err != nil {
+			log.Printf("Error writing streaming response: %v", err)
+			return
+		}
+
+		// Flush the response to send it immediately
+		flusher.Flush()
+
+		// Check if this is the final message
+		if strings.HasPrefix(line, "data: [DONE]") {
+			break
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		log.Printf("Error reading streaming response: %v", err)
+	}
+}
+
+func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Response) {
+	// Copy response headers
+	for name, values := range resp.Header {
+		w.Header()[name] = values
+	}
+	w.WriteHeader(resp.StatusCode)
+
+	// Stream response body efficiently
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		log.Printf("Error copying response body: %v", err)
 	}
 }
