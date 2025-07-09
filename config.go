@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sync"
 )
 
 type Config struct {
@@ -29,8 +30,21 @@ type ProviderConfig struct {
 	Token string `json:"token"`
 }
 
-// LoadConfig reads and parses the config.json file
+var (
+	configCache      *Config
+	configCacheMutex sync.RWMutex
+)
+
+// LoadConfig reads and parses the config.json file with caching
 func LoadConfig(path string) (*Config, error) {
+	configCacheMutex.Lock()
+	defer configCacheMutex.Unlock()
+
+	// Double-check after acquiring write lock
+	if configCache != nil {
+		return configCache, nil
+	}
+
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open config file: %w", err)
@@ -43,5 +57,6 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("failed to decode config JSON: %w", err)
 	}
 
+	configCache = &cfg
 	return &cfg, nil
 }

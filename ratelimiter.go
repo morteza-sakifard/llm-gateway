@@ -7,50 +7,55 @@ import (
 )
 
 type UserUsage struct {
-	RequestCount  int
-	TokenUsage    int
+	RequestCount  int64
+	TokenUsage    int64
 	LastResetTime time.Time
+	mu            sync.RWMutex
 }
 
 type RateLimiterStore struct {
-	sync.Mutex
-	Store  map[string]*UserUsage
+	Store  sync.Map
 	Config *Config
 }
 
 func NewRateLimiterStore(cfg *Config) *RateLimiterStore {
 	return &RateLimiterStore{
-		Store:  make(map[string]*UserUsage),
 		Config: cfg,
 	}
 }
 
 func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
-	rl.Lock()
-	defer rl.Unlock()
-
 	userConfig, exists := rl.Config.Users[apiKey]
 	if !exists {
 		return false, http.StatusUnauthorized
 	}
 
-	usage, exists := rl.Store[apiKey]
 	now := time.Now()
 
-	if !exists || now.Sub(usage.LastResetTime) > time.Hour {
-		rl.Store[apiKey] = &UserUsage{
-			RequestCount:  0,
-			TokenUsage:    0,
-			LastResetTime: now,
-		}
-		usage = rl.Store[apiKey]
+	// Load or create user usage with sync.Map
+	value, _ := rl.Store.LoadOrStore(apiKey, &UserUsage{
+		RequestCount:  0,
+		TokenUsage:    0,
+		LastResetTime: now,
+	})
+
+	usage := value.(*UserUsage)
+
+	usage.mu.Lock()
+	defer usage.mu.Unlock()
+
+	// Check if we need to reset counters
+	if now.Sub(usage.LastResetTime) > time.Hour {
+		usage.RequestCount = 0
+		usage.TokenUsage = 0
+		usage.LastResetTime = now
 	}
 
-	if usage.RequestCount >= userConfig.Limit {
+	if usage.RequestCount >= int64(userConfig.Limit) {
 		return false, http.StatusTooManyRequests
 	}
 
-	if usage.TokenUsage > userConfig.Budget {
+	if usage.TokenUsage > int64(userConfig.Budget) {
 		return false, http.StatusTooManyRequests
 	}
 

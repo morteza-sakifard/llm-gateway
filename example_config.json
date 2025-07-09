@@ -5,7 +5,9 @@
     "token": {
       "limit": 10,
       "budget": 10000,
-      "models": ["mock"]
+      "models": [
+        "mock"
+      ]
     }
   },
   "models": {
