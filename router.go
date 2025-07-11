@@ -28,12 +28,41 @@ func SetupRouter(limiter *RateLimiterStore) http.Handler {
 	r.Use(middleware.Timeout(300 * time.Second))
 
 	proxy := NewBackendProxy(GetRedisClient())
+	admin := NewAdminHandler(GetRedisClient())
 
-	r.Use(func(next http.Handler) http.Handler {
-		return AuthMiddleware(limiter, next)
+	// Admin routes (no authentication required)
+	r.Route("/admin", func(r chi.Router) {
+		r.Use(AdminMiddleware())
+		// Health check
+		r.Get("/health", admin.HealthCheck)
+
+		// User management
+		r.Post("/users/{token}", admin.CreateUser)
+		r.Get("/users/{token}", admin.GetUser)
+		r.Put("/users/{token}", admin.UpdateUser)
+		r.Delete("/users/{token}", admin.DeleteUser)
+		r.Get("/users", admin.ListUsers)
+		r.Put("/users/{token}/budget", admin.UpdateUserBudget)
+		r.Put("/users/{token}/limit", admin.UpdateUserLimit)
+
+		// Model management
+		r.Post("/models/{name}", admin.CreateModel)
+		r.Get("/models/{name}", admin.GetModel)
+		r.Put("/models/{name}", admin.UpdateModel)
+		r.Delete("/models/{name}", admin.DeleteModel)
+		r.Get("/models", admin.ListModels)
+
+		// Usage management
+		r.Get("/usage/{token}", admin.GetUserUsage)
+		r.Post("/usage/{token}/reset", admin.ResetUserUsage)
+		r.Get("/usage", admin.GetAllUsage)
 	})
 
 	r.Route("/v1", func(r chi.Router) {
+		r.Use(func(next http.Handler) http.Handler {
+			return AuthMiddleware(limiter, next)
+		})
+
 		r.Post("/*", proxy.ProxyHandler(limiter))
 		r.Get("/*", proxy.ProxyHandler(limiter))
 	})
