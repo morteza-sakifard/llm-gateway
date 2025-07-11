@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"sync"
 )
@@ -53,7 +55,93 @@ var (
 	initOnce    sync.Once
 )
 
+// ParseConfigFromRequest parses configuration from HTTP request body
+func ParseConfigFromRequest(r *http.Request) (*Config, error) {
+	// Read request body
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read request body: %w", err)
+	}
+	defer r.Body.Close()
+
+	// Parse JSON
+	var cfg Config
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		return nil, fmt.Errorf("failed to parse JSON: %w", err)
+	}
+
+	// Validate required fields
+	if cfg.Listen == "" {
+		return nil, fmt.Errorf("listen address is required")
+	}
+	if cfg.Redis.Address == "" {
+		return nil, fmt.Errorf("redis address is required")
+	}
+	if len(cfg.Users) == 0 {
+		return nil, fmt.Errorf("at least one user is required")
+	}
+	if len(cfg.Models) == 0 {
+		return nil, fmt.Errorf("at least one model is required")
+	}
+
+	// Validate user configurations
+	for token, user := range cfg.Users {
+		if token == "" {
+			return nil, fmt.Errorf("user token cannot be empty")
+		}
+		if user.Limit <= 0 {
+			return nil, fmt.Errorf("user limit must be positive for user %s", token)
+		}
+		if user.Budget <= 0 {
+			return nil, fmt.Errorf("user budget must be positive for user %s", token)
+		}
+		if len(user.Models) == 0 {
+			return nil, fmt.Errorf("user must have at least one model for user %s", token)
+		}
+	}
+
+	// Validate model configurations
+	for modelName, model := range cfg.Models {
+		if modelName == "" {
+			return nil, fmt.Errorf("model name cannot be empty")
+		}
+		if len(model.Providers) == 0 {
+			return nil, fmt.Errorf("model must have at least one provider for model %s", modelName)
+		}
+		for i, provider := range model.Providers {
+			if provider.Name == "" {
+				return nil, fmt.Errorf("provider name cannot be empty for model %s, provider %d", modelName, i)
+			}
+			if provider.URL == "" {
+				return nil, fmt.Errorf("provider URL cannot be empty for model %s, provider %s", modelName, provider.Name)
+			}
+			if provider.Token == "" {
+				return nil, fmt.Errorf("provider token cannot be empty for model %s, provider %s", modelName, provider.Name)
+			}
+		}
+	}
+
+	return &cfg, nil
+}
+
+// InitializeRedisClient initializes the Redis client with given settings
+func InitializeRedisClient(redisSettings RedisSettings) error {
+	var initError error
+
+	initOnce.Do(func() {
+		redisClient = NewRedisConfig(redisSettings.Address, redisSettings.Password, redisSettings.Database)
+
+		// Test Redis connection
+		if err := redisClient.Ping(); err != nil {
+			initError = fmt.Errorf("failed to connect to Redis: %w", err)
+		}
+	})
+
+	return initError
+}
+
 // LoadConfig reads and parses the config.json file and initializes Redis
+// This function is kept for backward compatibility but should not be used in the new flow
 func LoadConfig(path string) (*Config, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -68,13 +156,8 @@ func LoadConfig(path string) (*Config, error) {
 	}
 
 	// Initialize Redis client
-	initOnce.Do(func() {
-		redisClient = NewRedisConfig(cfg.Redis.Address, cfg.Redis.Password, cfg.Redis.Database)
-	})
-
-	// Test Redis connection
-	if err := redisClient.Ping(); err != nil {
-		return nil, fmt.Errorf("failed to connect to Redis: %w", err)
+	if err := InitializeRedisClient(cfg.Redis); err != nil {
+		return nil, err
 	}
 
 	// Store config in Redis
