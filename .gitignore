@@ -1,2 +1,5 @@
-llmgateway
-config.json
+*.json
+.idea
+gateway
+*.sum
+*.sh
