@@ -92,10 +92,11 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 
 func (rl *RateLimiterStore) calculateCost(promptTokens, completionTokens int, modelName string) int64 {
 	model, err := rl.Redis.GetModel(modelName)
+	tokenUnit := 1000000.0
+
 	if err != nil {
-		// Fallback to default pricing if model not found
-		inputCost := (float64(promptTokens) / 1000.0) * defaultPricing.InputTokenPrice
-		outputCost := (float64(completionTokens) / 1000.0) * defaultPricing.OutputTokenPrice
+		inputCost := float64(promptTokens) / tokenUnit * defaultPricing.InputTokenPrice
+		outputCost := float64(completionTokens) / tokenUnit * defaultPricing.OutputTokenPrice
 		return int64((inputCost + outputCost) * 100)
 	}
 
@@ -104,8 +105,8 @@ func (rl *RateLimiterStore) calculateCost(promptTokens, completionTokens int, mo
 		pricing = &defaultPricing
 	}
 
-	inputCost := (float64(promptTokens) / 1000.0) * pricing.InputTokenPrice
-	outputCost := (float64(completionTokens) / 1000.0) * pricing.OutputTokenPrice
+	inputCost := float64(promptTokens) / tokenUnit * pricing.InputTokenPrice
+	outputCost := float64(completionTokens) / tokenUnit * pricing.OutputTokenPrice
 	totalCost := inputCost + outputCost
 
 	return int64(totalCost * 100)
