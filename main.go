@@ -50,7 +50,6 @@ func main() {
 }
 
 func startMainServer() {
-	// Get configuration from Redis (it should be there now)
 	redisClient := GetRedisClient()
 	if redisClient == nil {
 		log.Fatal("Failed to get Redis client after configuration")

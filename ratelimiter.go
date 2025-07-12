@@ -71,7 +71,6 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 			return false, http.StatusInternalServerError
 		}
 		usage.RequestCount = 0
-		usage.TokenUsage = 0
 	}
 
 	if usage.RequestCount >= int64(userConfig.Limit) {
