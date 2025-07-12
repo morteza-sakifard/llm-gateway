@@ -33,8 +33,10 @@ func SetupRouter(limiter *RateLimiterStore) http.Handler {
 	// Admin routes (no authentication required)
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(AdminMiddleware())
+
 		// Health check
 		r.Get("/health", admin.HealthCheck)
+		r.Get("/health/models", admin.CheckAllModelsHealth)
 
 		// User management
 		r.Post("/users/{token}", admin.CreateUser)

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"sync"
 )
 
@@ -138,51 +137,6 @@ func InitializeRedisClient(redisSettings RedisSettings) error {
 	})
 
 	return initError
-}
-
-// LoadConfig reads and parses the config.json file and initializes Redis
-// This function is kept for backward compatibility but should not be used in the new flow
-func LoadConfig(path string) (*Config, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to open config file: %w", err)
-	}
-	defer file.Close()
-
-	decoder := json.NewDecoder(file)
-	var cfg Config
-	if err := decoder.Decode(&cfg); err != nil {
-		return nil, fmt.Errorf("failed to decode config JSON: %w", err)
-	}
-
-	// Initialize Redis client
-	if err := InitializeRedisClient(cfg.Redis); err != nil {
-		return nil, err
-	}
-
-	// Store config in Redis
-	if err := redisClient.SetConfig(&cfg); err != nil {
-		return nil, fmt.Errorf("failed to store config in Redis: %w", err)
-	}
-
-	// Store users in Redis
-	for token, user := range cfg.Users {
-		if err := redisClient.SetUser(token, user); err != nil {
-			return nil, fmt.Errorf("failed to store user %s in Redis: %w", token, err)
-		}
-	}
-
-	// Store models in Redis
-	for modelName, modelConfig := range cfg.Models {
-		if modelConfig.Pricing == nil {
-			modelConfig.Pricing = &defaultPricing
-		}
-		if err := redisClient.SetModel(modelName, modelConfig); err != nil {
-			return nil, fmt.Errorf("failed to store model %s in Redis: %w", modelName, err)
-		}
-	}
-
-	return &cfg, nil
 }
 
 // GetRedisClient returns the Redis client instance

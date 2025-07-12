@@ -1,12 +1,39 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"strconv"
-
-	"github.com/go-chi/chi/v5"
+	"sync"
+	"time"
 )
+
+type ProviderHealthStatus struct {
+	Name         string        `json:"name"`
+	URL          string        `json:"url"`
+	Status       string        `json:"status"`
+	ResponseTime time.Duration `json:"response_time_ms"`
+	Error        string        `json:"error,omitempty"`
+	StatusCode   int           `json:"status_code,omitempty"`
+}
+
+type ModelHealthStatus struct {
+	Name      string                 `json:"name"`
+	Status    string                 `json:"status"`
+	Providers []ProviderHealthStatus `json:"providers"`
+}
+
+type HealthCheckReport struct {
+	Timestamp      time.Time           `json:"timestamp"`
+	TotalModels    int                 `json:"total_models"`
+	HealthyCount   int                 `json:"healthy_models"`
+	UnhealthyCount int                 `json:"unhealthy_models"`
+	Models         []ModelHealthStatus `json:"models"`
+}
 
 type AdminHandler struct {
 	Redis *RedisConfig
@@ -104,7 +131,6 @@ func (a *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(users)
 }
 
-// Model management endpoints
 func (a *AdminHandler) CreateModel(w http.ResponseWriter, r *http.Request) {
 	var model ModelConfig
 	if err := json.NewDecoder(r.Body).Decode(&model); err != nil {
@@ -330,4 +356,144 @@ func (a *AdminHandler) HealthCheck(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "healthy", "redis": "connected"})
+}
+
+func (a *AdminHandler) CheckAllModelsHealth(w http.ResponseWriter, r *http.Request) {
+	models, err := a.Redis.GetAllModels()
+	if err != nil {
+		http.Error(w, "Failed to get models", http.StatusInternalServerError)
+		return
+	}
+
+	report := HealthCheckReport{
+		Timestamp:   time.Now(),
+		TotalModels: len(models),
+		Models:      make([]ModelHealthStatus, 0, len(models)),
+	}
+
+	resultChan := make(chan ModelHealthStatus, len(models))
+	var wg sync.WaitGroup
+
+	for modelName, modelConfig := range models {
+		wg.Add(1)
+		go func(name string, config ModelConfig) {
+			defer wg.Done()
+			status := a.testModelHealth(name, config)
+			resultChan <- status
+		}(modelName, modelConfig)
+	}
+
+	// Wait for all tests to complete
+	go func() {
+		wg.Wait()
+		close(resultChan)
+	}()
+
+	for status := range resultChan {
+		report.Models = append(report.Models, status)
+		if status.Status == "healthy" {
+			report.HealthyCount++
+		} else {
+			report.UnhealthyCount++
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(report)
+}
+
+func (a *AdminHandler) testModelHealth(modelName string, config ModelConfig) ModelHealthStatus {
+	status := ModelHealthStatus{
+		Name:      modelName,
+		Providers: make([]ProviderHealthStatus, 0, len(config.Providers)),
+	}
+
+	healthyProviders := 0
+
+	for _, provider := range config.Providers {
+		providerStatus := a.testProviderHealth(provider)
+		status.Providers = append(status.Providers, providerStatus)
+
+		if providerStatus.Status == "healthy" {
+			healthyProviders++
+		}
+	}
+
+	// Model is healthy if at least one provider is healthy
+	if healthyProviders > 0 {
+		status.Status = "healthy"
+	} else {
+		status.Status = "unhealthy"
+	}
+
+	return status
+}
+
+func (a *AdminHandler) testProviderHealth(provider ProviderConfig) ProviderHealthStatus {
+	status := ProviderHealthStatus{
+		Name: provider.Name,
+		URL:  provider.URL,
+	}
+
+	start := time.Now()
+
+	testPayload := map[string]interface{}{
+		"model": provider.Name,
+		"messages": []map[string]string{
+			{"role": "user", "content": "Hello"},
+		},
+		"max_tokens": 1,
+	}
+
+	payloadBytes, err := json.Marshal(testPayload)
+	if err != nil {
+		status.Status = "error"
+		status.Error = fmt.Sprintf("Failed to marshal test payload: %v", err)
+		return status
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, "POST", provider.URL+"/v1/chat/completions", bytes.NewBuffer(payloadBytes))
+	if err != nil {
+		status.Status = "error"
+		status.Error = fmt.Sprintf("Failed to create request: %v", err)
+		return status
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+provider.Token)
+
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		status.Status = "error"
+		status.Error = fmt.Sprintf("Request failed: %v", err)
+		status.ResponseTime = time.Since(start)
+		return status
+	}
+	defer resp.Body.Close()
+
+	status.ResponseTime = time.Since(start)
+	status.StatusCode = resp.StatusCode
+
+	// Check response status
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		status.Status = "healthy"
+	} else if resp.StatusCode == 401 {
+		status.Status = "auth_error"
+		status.Error = "Authentication failed - check API token"
+	} else if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+		status.Status = "client_error"
+		status.Error = fmt.Sprintf("Client error: %d", resp.StatusCode)
+	} else {
+		status.Status = "server_error"
+		status.Error = fmt.Sprintf("Server error: %d", resp.StatusCode)
+	}
+
+	return status
 }
