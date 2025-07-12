@@ -1,0 +1,47 @@
+{
+  "listen": ":8080",
+  "debug": true,
+  "redis": {
+    "address": "localhost:6379",
+    "password": "",
+    "database": 0
+  },
+  "users": {
+    "token": {
+      "limit": 1000,
+      "budget": 1000,
+      "models": [
+        "gpt",
+        "mock"
+      ]
+    }
+  },
+  "models": {
+    "gpt": {
+      "providers": [
+        {
+          "name": "gpt",
+          "url": "http://127.0.0.1:5455",
+          "token": "openai-token"
+        }
+      ],
+      "pricing": {
+        "input_token_price": 0.03,
+        "output_token_price": 0.06
+      }
+    },
+    "mock": {
+      "providers": [
+        {
+          "name": "mock",
+          "url": "http://127.0.0.1:5455",
+          "token": "vllm-token"
+        }
+      ],
+      "pricing": {
+        "input_token_price": 1,
+        "output_token_price": 5
+      }
+    }
+  }
+}
