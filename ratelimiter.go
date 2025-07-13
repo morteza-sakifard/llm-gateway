@@ -7,9 +7,11 @@ import (
 )
 
 type UserUsage struct {
-	RequestCount  int64     `json:"request_count"`
-	TokenUsage    int64     `json:"token_usage"`
-	LastResetTime time.Time `json:"last_reset_time"`
+	RequestCount        int64     `json:"request_count"`
+	MinuteRequestCount  int64     `json:"minute_request_count"`
+	TokenUsage          int64     `json:"token_usage"`
+	LastResetTime       time.Time `json:"last_reset_time"`
+	LastMinuteResetTime time.Time `json:"last_minute_reset_time"`
 }
 
 type RateLimiterStore struct {
@@ -64,25 +66,53 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 	}
 
 	now := time.Now()
+	needsHourlyReset := false
+	needsMinuteReset := false
 
-	// Check if we need to reset counters
+	// Check if we need to reset hourly counters
 	if now.Sub(usage.LastResetTime) > time.Hour {
-		if err := rl.Redis.ResetUserUsage(apiKey); err != nil {
-			return false, http.StatusInternalServerError
-		}
-		usage.RequestCount = 0
+		needsHourlyReset = true
 	}
 
+	// Check if we need to reset minute counters
+	if now.Sub(usage.LastMinuteResetTime) > time.Minute {
+		needsMinuteReset = true
+	}
+
+	// Reset counters if needed
+	if needsHourlyReset || needsMinuteReset {
+		if err := rl.Redis.ResetUserUsageCounters(apiKey, needsHourlyReset, needsMinuteReset); err != nil {
+			return false, http.StatusInternalServerError
+		}
+
+		// Update local usage object
+		if needsHourlyReset {
+			usage.RequestCount = 0
+			usage.LastResetTime = now
+		}
+		if needsMinuteReset {
+			usage.MinuteRequestCount = 0
+			usage.LastMinuteResetTime = now
+		}
+	}
+
+	// Check hourly limit
 	if usage.RequestCount >= int64(userConfig.Limit) {
 		return false, http.StatusTooManyRequests
 	}
 
+	// Check minute limit
+	if usage.MinuteRequestCount >= int64(userConfig.MinuteLimit) {
+		return false, http.StatusTooManyRequests
+	}
+
+	// Check budget limit
 	if usage.TokenUsage > int64(userConfig.Budget) {
 		return false, http.StatusTooManyRequests
 	}
 
-	// Increment request count
-	if err := rl.Redis.IncrementRequestCount(apiKey); err != nil {
+	// Increment both counters
+	if err := rl.Redis.IncrementRequestCounters(apiKey); err != nil {
 		return false, http.StatusInternalServerError
 	}
 

@@ -136,7 +136,6 @@ func (r *RedisConfig) GetAllModels() (map[string]ModelConfig, error) {
 	return models, nil
 }
 
-// Usage tracking operations
 func (r *RedisConfig) GetUserUsage(token string) (*UserUsage, error) {
 	key := fmt.Sprintf("usage:%s", token)
 	data, err := r.client.HGetAll(r.ctx, key).Result()
@@ -145,16 +144,22 @@ func (r *RedisConfig) GetUserUsage(token string) (*UserUsage, error) {
 	}
 
 	if len(data) == 0 {
+		now := time.Now()
 		return &UserUsage{
-			RequestCount:  0,
-			TokenUsage:    0,
-			LastResetTime: time.Now(),
+			RequestCount:        0,
+			MinuteRequestCount:  0,
+			TokenUsage:          0,
+			LastResetTime:       now,
+			LastMinuteResetTime: now,
 		}, nil
 	}
 
 	var usage UserUsage
 	if val, ok := data["request_count"]; ok {
 		usage.RequestCount = parseInt64(val)
+	}
+	if val, ok := data["minute_request_count"]; ok {
+		usage.MinuteRequestCount = parseInt64(val)
 	}
 	if val, ok := data["token_usage"]; ok {
 		usage.TokenUsage = parseInt64(val)
@@ -164,6 +169,11 @@ func (r *RedisConfig) GetUserUsage(token string) (*UserUsage, error) {
 			usage.LastResetTime = t
 		}
 	}
+	if val, ok := data["last_minute_reset_time"]; ok {
+		if t, err := time.Parse(time.RFC3339, val); err == nil {
+			usage.LastMinuteResetTime = t
+		}
+	}
 
 	return &usage, nil
 }
@@ -171,9 +181,66 @@ func (r *RedisConfig) GetUserUsage(token string) (*UserUsage, error) {
 func (r *RedisConfig) SetUserUsage(token string, usage *UserUsage) error {
 	key := fmt.Sprintf("usage:%s", token)
 	data := map[string]interface{}{
-		"request_count":   usage.RequestCount,
-		"token_usage":     usage.TokenUsage,
-		"last_reset_time": usage.LastResetTime.Format(time.RFC3339),
+		"request_count":          usage.RequestCount,
+		"minute_request_count":   usage.MinuteRequestCount,
+		"token_usage":            usage.TokenUsage,
+		"last_reset_time":        usage.LastResetTime.Format(time.RFC3339),
+		"last_minute_reset_time": usage.LastMinuteResetTime.Format(time.RFC3339),
+	}
+
+	return r.client.HMSet(r.ctx, key, data).Err()
+}
+
+func (r *RedisConfig) IncrementRequestCounters(token string) error {
+	key := fmt.Sprintf("usage:%s", token)
+	pipe := r.client.Pipeline()
+
+	// Increment both hourly and minute counters
+	pipe.HIncrBy(r.ctx, key, "request_count", 1)
+	pipe.HIncrBy(r.ctx, key, "minute_request_count", 1)
+
+	_, err := pipe.Exec(r.ctx)
+	return err
+}
+
+func (r *RedisConfig) ResetUserUsageCounters(token string, resetHourly, resetMinute bool) error {
+	key := fmt.Sprintf("usage:%s", token)
+
+	_, err := r.GetUserUsage(token)
+	if err != nil {
+		return err
+	}
+
+	data := make(map[string]interface{})
+	now := time.Now()
+
+	if resetHourly {
+		data["request_count"] = 0
+		data["last_reset_time"] = now.Format(time.RFC3339)
+	}
+
+	if resetMinute {
+		data["minute_request_count"] = 0
+		data["last_minute_reset_time"] = now.Format(time.RFC3339)
+	}
+
+	// Only update if we have changes to make
+	if len(data) > 0 {
+		return r.client.HMSet(r.ctx, key, data).Err()
+	}
+
+	return nil
+}
+
+func (r *RedisConfig) ResetUserUsage(token string) error {
+	key := fmt.Sprintf("usage:%s", token)
+	now := time.Now()
+	data := map[string]interface{}{
+		"request_count":          0,
+		"minute_request_count":   0,
+		"token_usage":            0,
+		"last_reset_time":        now.Format(time.RFC3339),
+		"last_minute_reset_time": now.Format(time.RFC3339),
 	}
 
 	return r.client.HMSet(r.ctx, key, data).Err()
@@ -189,18 +256,6 @@ func (r *RedisConfig) IncrementTokenUsage(token string, cost int64) error {
 	return r.client.HIncrBy(r.ctx, key, "token_usage", cost).Err()
 }
 
-func (r *RedisConfig) ResetUserUsage(token string) error {
-	key := fmt.Sprintf("usage:%s", token)
-	data := map[string]interface{}{
-		"request_count":   0,
-		"token_usage":     0,
-		"last_reset_time": time.Now().Format(time.RFC3339),
-	}
-
-	return r.client.HMSet(r.ctx, key, data).Err()
-}
-
-// Provider counter operations
 func (r *RedisConfig) GetProviderCounter(modelName string) (uint64, error) {
 	key := fmt.Sprintf("counter:%s", modelName)
 	val, err := r.client.Get(r.ctx, key).Result()

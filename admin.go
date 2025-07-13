@@ -497,3 +497,43 @@ func (a *AdminHandler) testProviderHealth(provider ProviderConfig) ProviderHealt
 
 	return status
 }
+
+func (a *AdminHandler) UpdateUserMinuteLimit(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	if token == "" {
+		http.Error(w, "Token is required", http.StatusBadRequest)
+		return
+	}
+
+	limitStr := r.URL.Query().Get("minute_limit")
+	if limitStr == "" {
+		http.Error(w, "Minute limit parameter is required", http.StatusBadRequest)
+		return
+	}
+
+	minuteLimit, err := strconv.Atoi(limitStr)
+	if err != nil {
+		http.Error(w, "Invalid minute limit value", http.StatusBadRequest)
+		return
+	}
+
+	if minuteLimit <= 0 {
+		http.Error(w, "Minute limit must be positive", http.StatusBadRequest)
+		return
+	}
+
+	user, err := a.Redis.GetUser(token)
+	if err != nil {
+		http.Error(w, "User not found", http.StatusNotFound)
+		return
+	}
+
+	user.MinuteLimit = minuteLimit
+	if err := a.Redis.SetUser(token, *user); err != nil {
+		http.Error(w, "Failed to update user minute limit", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"message": "User minute limit updated successfully"})
+}

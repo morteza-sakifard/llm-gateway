@@ -9,6 +9,7 @@
   "users": {
     "token": {
       "limit": 1000,
+      "minute_limit": 20,
       "budget": 1000,
       "models": [
         "gpt",

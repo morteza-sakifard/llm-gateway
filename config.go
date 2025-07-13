@@ -23,9 +23,10 @@ type RedisSettings struct {
 }
 
 type UserConfig struct {
-	Limit  int      `json:"limit"`
-	Budget int      `json:"budget"` // Budget in cents
-	Models []string `json:"models"`
+	Limit       int      `json:"limit"`
+	MinuteLimit int      `json:"minute_limit"`
+	Budget      int      `json:"budget"`
+	Models      []string `json:"models"`
 }
 
 type ModelConfig struct {
@@ -90,6 +91,12 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 		}
 		if user.Limit <= 0 {
 			return nil, fmt.Errorf("user limit must be positive for user %s", token)
+		}
+		if user.MinuteLimit <= 0 {
+			user.MinuteLimit = user.Limit / 60
+			if user.MinuteLimit == 0 {
+				user.MinuteLimit = 1
+			}
 		}
 		if user.Budget <= 0 {
 			return nil, fmt.Errorf("user budget must be positive for user %s", token)
