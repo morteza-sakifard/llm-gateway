@@ -45,8 +45,7 @@ func SetupRouter(limiter *RateLimiterStore) http.Handler {
 		r.Delete("/users/{token}", admin.DeleteUser)
 		r.Get("/users", admin.ListUsers)
 		r.Put("/users/{token}/budget", admin.UpdateUserBudget)
-		r.Put("/users/{token}/limit", admin.UpdateUserLimit)
-		r.Put("/users/{token}/minute-limit", admin.UpdateUserMinuteLimit)
+		r.Put("/users/{token}/rate-limit", admin.UpdateUserRateLimit)
 
 		// Model management
 		r.Post("/models/{name}", admin.CreateModel)

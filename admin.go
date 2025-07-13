@@ -313,41 +313,6 @@ func (a *AdminHandler) UpdateUserBudget(w http.ResponseWriter, r *http.Request) 
 	json.NewEncoder(w).Encode(map[string]string{"message": "User budget updated successfully"})
 }
 
-func (a *AdminHandler) UpdateUserLimit(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	if token == "" {
-		http.Error(w, "Token is required", http.StatusBadRequest)
-		return
-	}
-
-	limitStr := r.URL.Query().Get("limit")
-	if limitStr == "" {
-		http.Error(w, "Limit parameter is required", http.StatusBadRequest)
-		return
-	}
-
-	limit, err := strconv.Atoi(limitStr)
-	if err != nil {
-		http.Error(w, "Invalid limit value", http.StatusBadRequest)
-		return
-	}
-
-	user, err := a.Redis.GetUser(token)
-	if err != nil {
-		http.Error(w, "User not found", http.StatusNotFound)
-		return
-	}
-
-	user.Limit = limit
-	if err := a.Redis.SetUser(token, *user); err != nil {
-		http.Error(w, "Failed to update user limit", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "User limit updated successfully"})
-}
-
 func (a *AdminHandler) HealthCheck(w http.ResponseWriter, r *http.Request) {
 	if err := a.Redis.Ping(); err != nil {
 		http.Error(w, "Redis connection failed", http.StatusServiceUnavailable)
@@ -498,27 +463,18 @@ func (a *AdminHandler) testProviderHealth(provider ProviderConfig) ProviderHealt
 	return status
 }
 
-func (a *AdminHandler) UpdateUserMinuteLimit(w http.ResponseWriter, r *http.Request) {
+func (a *AdminHandler) UpdateUserRateLimit(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
 	if token == "" {
 		http.Error(w, "Token is required", http.StatusBadRequest)
 		return
 	}
 
-	limitStr := r.URL.Query().Get("minute_limit")
-	if limitStr == "" {
-		http.Error(w, "Minute limit parameter is required", http.StatusBadRequest)
-		return
-	}
+	hoursStr := r.URL.Query().Get("hours")
+	minutesStr := r.URL.Query().Get("minutes")
 
-	minuteLimit, err := strconv.Atoi(limitStr)
-	if err != nil {
-		http.Error(w, "Invalid minute limit value", http.StatusBadRequest)
-		return
-	}
-
-	if minuteLimit <= 0 {
-		http.Error(w, "Minute limit must be positive", http.StatusBadRequest)
+	if hoursStr == "" && minutesStr == "" {
+		http.Error(w, "At least one of 'hours' or 'minutes' parameter is required", http.StatusBadRequest)
 		return
 	}
 
@@ -528,12 +484,39 @@ func (a *AdminHandler) UpdateUserMinuteLimit(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	user.MinuteLimit = minuteLimit
+	// Update hours limit if provided
+	if hoursStr != "" {
+		hours, err := strconv.Atoi(hoursStr)
+		if err != nil {
+			http.Error(w, "Invalid hours value", http.StatusBadRequest)
+			return
+		}
+		if hours <= 0 {
+			http.Error(w, "Hours limit must be positive", http.StatusBadRequest)
+			return
+		}
+		user.RateLimit.Hours = hours
+	}
+
+	// Update minutes limit if provided
+	if minutesStr != "" {
+		minutes, err := strconv.Atoi(minutesStr)
+		if err != nil {
+			http.Error(w, "Invalid minutes value", http.StatusBadRequest)
+			return
+		}
+		if minutes <= 0 {
+			http.Error(w, "Minutes limit must be positive", http.StatusBadRequest)
+			return
+		}
+		user.RateLimit.Minutes = minutes
+	}
+
 	if err := a.Redis.SetUser(token, *user); err != nil {
-		http.Error(w, "Failed to update user minute limit", http.StatusInternalServerError)
+		http.Error(w, "Failed to update user rate limit", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "User minute limit updated successfully"})
+	json.NewEncoder(w).Encode(map[string]string{"message": "User rate limit updated successfully"})
 }

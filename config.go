@@ -22,11 +22,15 @@ type RedisSettings struct {
 	Database int    `json:"database"`
 }
 
+type RateLimit struct {
+	Hours   int `json:"hours"`
+	Minutes int `json:"minutes"`
+}
+
 type UserConfig struct {
-	Limit       int      `json:"limit"`
-	MinuteLimit int      `json:"minute_limit"`
-	Budget      int      `json:"budget"`
-	Models      []string `json:"models"`
+	RateLimit RateLimit `json:"rate_limit"`
+	Budget    int       `json:"budget"`
+	Models    []string  `json:"models"`
 }
 
 type ModelConfig struct {
@@ -89,14 +93,11 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 		if token == "" {
 			return nil, fmt.Errorf("user token cannot be empty")
 		}
-		if user.Limit <= 0 {
-			return nil, fmt.Errorf("user limit must be positive for user %s", token)
+		if user.RateLimit.Hours <= 0 {
+			return nil, fmt.Errorf("user hourly rate limit must be positive for user %s", token)
 		}
-		if user.MinuteLimit <= 0 {
-			user.MinuteLimit = user.Limit / 60
-			if user.MinuteLimit == 0 {
-				user.MinuteLimit = 1
-			}
+		if user.RateLimit.Minutes <= 0 {
+			return nil, fmt.Errorf("user minute rate limit must be positive for user %s", token)
 		}
 		if user.Budget <= 0 {
 			return nil, fmt.Errorf("user budget must be positive for user %s", token)

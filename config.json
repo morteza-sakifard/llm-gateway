@@ -8,8 +8,10 @@
   },
   "users": {
     "token": {
-      "limit": 1000,
-      "minute_limit": 20,
+      "rate_limit": {
+        "hours": 1000,
+        "minutes": 20
+      },
       "budget": 1000,
       "models": [
         "gpt",

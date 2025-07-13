@@ -97,12 +97,12 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 	}
 
 	// Check hourly limit
-	if usage.RequestCount >= int64(userConfig.Limit) {
+	if usage.RequestCount >= int64(userConfig.RateLimit.Hours) {
 		return false, http.StatusTooManyRequests
 	}
 
 	// Check minute limit
-	if usage.MinuteRequestCount >= int64(userConfig.MinuteLimit) {
+	if usage.MinuteRequestCount >= int64(userConfig.RateLimit.Minutes) {
 		return false, http.StatusTooManyRequests
 	}
 
