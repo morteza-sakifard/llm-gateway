@@ -16,7 +16,7 @@ fi
 
 # Check if the config server is running
 echo "Checking if configuration server is running..."
-if ! curl -s "$HEALTH_ENDPOINT" > /dev/null; then
+if ! curl -s "$HEALTH_ENDPOINT" -H "Authorization: Bearer admin-token" > /dev/null; then
     echo "Error: Configuration server is not running on port 8081"
     echo "Please start the LLM Gateway application first."
     exit 1
@@ -24,7 +24,7 @@ fi
 
 # Check current health status
 echo "Checking current server status..."
-HEALTH_RESPONSE=$(curl -s "$HEALTH_ENDPOINT")
+HEALTH_RESPONSE=$(curl -s "$HEALTH_ENDPOINT" -H "Authorization: Bearer admin-token")
 echo "Current status: $HEALTH_RESPONSE"
 
 # Send configuration
@@ -37,6 +37,7 @@ echo ""
 RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}\n" \
     -X POST \
     -H "Content-Type: application/json" \
+    -H "Authorization: Bearer admin-token" \
     -d @"$CONFIG_FILE" \
     "$CONFIG_ENDPOINT")
 
@@ -49,8 +50,6 @@ echo "HTTP Status: $HTTP_STATUS"
 
 if [ "$HTTP_STATUS" -eq 200 ]; then
     echo "Configuration sent successfully!"
-elif [ "$HTTP_STATUS" -eq 409 ]; then
-    echo "Configuration was already sent to the server."
 else
     echo ""
     echo "Failed to send configuration."

@@ -53,7 +53,6 @@ func (r *RedisConfig) GetConfig() (*Config, error) {
 	return &cfg, nil
 }
 
-// User operations
 func (r *RedisConfig) SetUser(token string, user UserConfig) error {
 	data, err := json.Marshal(user)
 	if err != nil {

@@ -1,6 +1,8 @@
+// main.go - Updated version with graceful restart functionality
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"runtime"
@@ -12,7 +14,9 @@ var (
 	configReceived bool
 	configMutex    sync.RWMutex
 	mainServer     *http.Server
+	configServer   *http.Server
 	configWaitChan = make(chan struct{})
+	shutdownChan   = make(chan struct{})
 )
 
 func main() {
@@ -23,7 +27,49 @@ func main() {
 	log.Println("Waiting for configuration via POST /config endpoint...")
 
 	// Start configuration server first
-	configServer := &http.Server{
+	startConfigServer()
+
+	// Wait for configuration to be received
+	<-configWaitChan
+	log.Println("Configuration received! Initializing main server...")
+
+	// Start the main server loop with restart capability
+	for {
+		// Start main server
+		startMainServer()
+
+		// Wait for shutdown signal
+		<-shutdownChan
+
+		// Gracefully shutdown the current main server
+		if mainServer != nil {
+			log.Println("Gracefully shutting down main server...")
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if err := mainServer.Shutdown(ctx); err != nil {
+				log.Printf("Error during main server shutdown: %v", err)
+			}
+			cancel()
+		}
+
+		// Check if we should restart or exit
+		configMutex.RLock()
+		shouldRestart := configReceived
+		configMutex.RUnlock()
+
+		if shouldRestart {
+			log.Println("Restarting main server with new configuration...")
+			// Reset for next iteration
+			shutdownChan = make(chan struct{})
+		} else {
+			log.Println("Exiting application...")
+			break
+		}
+	}
+}
+
+func startConfigServer() {
+	// Start configuration server
+	configServer = &http.Server{
 		Addr:              ":8081", // Different port for config endpoint
 		Handler:           setupConfigRouter(),
 		ReadTimeout:       30 * time.Second,
@@ -40,13 +86,6 @@ func main() {
 			log.Fatalf("Config server error: %v", err)
 		}
 	}()
-
-	// Wait for configuration to be received
-	<-configWaitChan
-	log.Println("Configuration received! Initializing main server...")
-
-	// Now initialize the main proxy server
-	startMainServer()
 }
 
 func startMainServer() {
@@ -77,14 +116,21 @@ func startMainServer() {
 	}
 
 	// Start main HTTP server
-	log.Printf("Main proxy server started on %s", cfg.Listen)
-	log.Fatal(mainServer.ListenAndServe())
+	go func() {
+		log.Printf("Main proxy server started on %s", cfg.Listen)
+		if err := mainServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Printf("Main server error: %v", err)
+		}
+	}()
 }
 
 func setupConfigRouter() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/config", handleConfigEndpoint)
-	mux.HandleFunc("/health", handleHealthCheck)
+
+	// Apply admin middleware to both endpoints
+	mux.Handle("/config", AdminMiddleware()(http.HandlerFunc(handleConfigEndpoint)))
+	mux.Handle("/health", AdminMiddleware()(http.HandlerFunc(handleHealthCheck)))
+
 	return mux
 }
 
@@ -94,8 +140,14 @@ func handleHealthCheck(w http.ResponseWriter, r *http.Request) {
 	configMutex.RUnlock()
 
 	if configured {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"status":"ready","message":"Configuration received and server is running"}`))
+		// Also check if main server is running
+		if mainServer != nil {
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"status":"ready","message":"Configuration received and server is running"}`))
+		} else {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"status":"starting","message":"Configuration received, server is starting"}`))
+		}
 	} else {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		w.Write([]byte(`{"status":"waiting","message":"Waiting for configuration"}`))
@@ -108,15 +160,6 @@ func handleConfigEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check if configuration was already received
-	configMutex.RLock()
-	if configReceived {
-		configMutex.RUnlock()
-		http.Error(w, "Configuration already received", http.StatusConflict)
-		return
-	}
-	configMutex.RUnlock()
-
 	// Parse and validate configuration
 	cfg, err := ParseConfigFromRequest(r)
 	if err != nil {
@@ -124,6 +167,11 @@ func handleConfigEndpoint(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid configuration: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+
+	// Check if this is a reconfiguration (main server is already running)
+	configMutex.RLock()
+	isReconfiguration := configReceived
+	configMutex.RUnlock()
 
 	// Initialize Redis client with the received configuration
 	log.Println("Initializing Redis client...")
@@ -173,9 +221,21 @@ func handleConfigEndpoint(w http.ResponseWriter, r *http.Request) {
 	configMutex.Unlock()
 
 	log.Println("Configuration successfully stored!")
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(`{"status":"success","message":"Configuration received and stored successfully"}`))
 
-	// Signal that configuration is ready
-	close(configWaitChan)
+	if isReconfiguration {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status":"success","message":"Configuration updated successfully, restarting server"}`))
+
+		// Trigger graceful restart
+		go func() {
+			time.Sleep(100 * time.Millisecond) // Give time for response to be sent
+			shutdownChan <- struct{}{}
+		}()
+	} else {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status":"success","message":"Configuration received and stored successfully"}`))
+
+		// Signal that configuration is ready for first start
+		close(configWaitChan)
+	}
 }
