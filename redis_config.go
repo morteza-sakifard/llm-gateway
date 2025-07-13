@@ -31,7 +31,6 @@ func NewRedisConfig(addr, password string, db int) *RedisConfig {
 	}
 }
 
-// Config operations
 func (r *RedisConfig) SetConfig(cfg *Config) error {
 	data, err := json.Marshal(cfg)
 	if err != nil {
@@ -95,7 +94,6 @@ func (r *RedisConfig) GetAllUsers() (map[string]UserConfig, error) {
 	return users, nil
 }
 
-// Model operations
 func (r *RedisConfig) SetModel(name string, model ModelConfig) error {
 	data, err := json.Marshal(model)
 	if err != nil {
@@ -178,19 +176,6 @@ func (r *RedisConfig) GetUserUsage(token string) (*UserUsage, error) {
 	return &usage, nil
 }
 
-func (r *RedisConfig) SetUserUsage(token string, usage *UserUsage) error {
-	key := fmt.Sprintf("usage:%s", token)
-	data := map[string]interface{}{
-		"request_count":          usage.RequestCount,
-		"minute_request_count":   usage.MinuteRequestCount,
-		"token_usage":            usage.TokenUsage,
-		"last_reset_time":        usage.LastResetTime.Format(time.RFC3339),
-		"last_minute_reset_time": usage.LastMinuteResetTime.Format(time.RFC3339),
-	}
-
-	return r.client.HMSet(r.ctx, key, data).Err()
-}
-
 func (r *RedisConfig) IncrementRequestCounters(token string) error {
 	key := fmt.Sprintf("usage:%s", token)
 	pipe := r.client.Pipeline()
@@ -246,27 +231,9 @@ func (r *RedisConfig) ResetUserUsage(token string) error {
 	return r.client.HMSet(r.ctx, key, data).Err()
 }
 
-func (r *RedisConfig) IncrementRequestCount(token string) error {
-	key := fmt.Sprintf("usage:%s", token)
-	return r.client.HIncrBy(r.ctx, key, "request_count", 1).Err()
-}
-
 func (r *RedisConfig) IncrementTokenUsage(token string, cost int64) error {
 	key := fmt.Sprintf("usage:%s", token)
 	return r.client.HIncrBy(r.ctx, key, "token_usage", cost).Err()
-}
-
-func (r *RedisConfig) GetProviderCounter(modelName string) (uint64, error) {
-	key := fmt.Sprintf("counter:%s", modelName)
-	val, err := r.client.Get(r.ctx, key).Result()
-	if err != nil {
-		if err == redis.Nil {
-			return 0, nil
-		}
-		return 0, err
-	}
-
-	return parseUint64(val), nil
 }
 
 func (r *RedisConfig) IncrementProviderCounter(modelName string) (uint64, error) {
@@ -274,7 +241,6 @@ func (r *RedisConfig) IncrementProviderCounter(modelName string) (uint64, error)
 	return r.client.Incr(r.ctx, key).Uint64()
 }
 
-// Health check
 func (r *RedisConfig) Ping() error {
 	return r.client.Ping(r.ctx).Err()
 }
@@ -290,15 +256,6 @@ func parseInt64(s string) int64 {
 		return 0
 	}
 	var val int64
-	fmt.Sscanf(s, "%d", &val)
-	return val
-}
-
-func parseUint64(s string) uint64 {
-	if s == "" {
-		return 0
-	}
-	var val uint64
 	fmt.Sscanf(s, "%d", &val)
 	return val
 }

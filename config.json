@@ -10,7 +10,7 @@
     "token": {
       "rate_limit": {
         "hours": 1000,
-        "minutes": 20
+        "minutes": 200
       },
       "budget": 1000,
       "models": [
