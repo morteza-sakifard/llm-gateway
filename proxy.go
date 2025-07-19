@@ -174,63 +174,39 @@ func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc 
 }
 
 func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http.Response, token, modelName string, limiter *RateLimiterStore) {
-	// Set headers for streaming
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-
-	// Copy other headers from response
+	// Copy response headers
 	for name, values := range resp.Header {
-		if name != "Content-Type" && name != "Content-Length" && name != "Transfer-Encoding" {
-			w.Header()[name] = values
-		}
+		w.Header()[name] = values
 	}
-
 	w.WriteHeader(resp.StatusCode)
 
-	// Create a scanner to read line by line
+	// Create a scanner to read the response line by line
 	scanner := bufio.NewScanner(resp.Body)
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		log.Println("Streaming not supported")
-		return
-	}
-
 	for scanner.Scan() {
 		line := scanner.Text()
-
-		// Skip empty lines
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
 
 		// Check for usage information in streaming response
 		if strings.HasPrefix(line, "data: ") && !strings.HasPrefix(line, "data: [DONE]") {
 			if promptTokens, completionTokens, hasUsage, err := limiter.parseUsageFromStreamChunk(line); err == nil && hasUsage {
-				// Update token usage
 				if err := limiter.UpdateTokenUsage(token, promptTokens, completionTokens, modelName); err != nil {
 					log.Printf("Error updating token usage: %v", err)
 				}
 			}
 		}
 
-		// Write the line to the response
+		// Write the line to the response writer
 		if _, err := w.Write([]byte(line + "\n")); err != nil {
 			log.Printf("Error writing streaming response: %v", err)
 			return
 		}
 
-		// Flush the response to send it immediately
-		flusher.Flush()
-
-		// Check if this is the final message
-		if strings.HasPrefix(line, "data: [DONE]") {
-			break
+		// Flush the response to ensure immediate delivery
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
 		}
 	}
 
+	// Check for scanner errors
 	if err := scanner.Err(); err != nil {
 		log.Printf("Error reading streaming response: %v", err)
 	}
