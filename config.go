@@ -10,7 +10,6 @@ import (
 
 type Config struct {
 	Listen string                 `json:"listen"`
-	Debug  bool                   `json:"debug"`
 	Redis  RedisSettings          `json:"redis"`
 	Users  map[string]UserConfig  `json:"users"`
 	Models map[string]ModelConfig `json:"models"`

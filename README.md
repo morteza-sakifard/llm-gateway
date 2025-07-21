@@ -5,7 +5,6 @@ Here is a simple configuration to test the gateway using a mock LLM:
  ```json
  {
   "listen": ":8080",
-  "debug": true,
   "redis": {
     "address": "localhost:6379",
     "password": "",

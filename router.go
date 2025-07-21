@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"net/http"
 	"time"
 
@@ -12,18 +11,10 @@ import (
 func SetupRouter(limiter *RateLimiterStore) http.Handler {
 	r := chi.NewRouter()
 
-	// Get config from Redis for debug setting
-	cfg, err := GetRedisClient().GetConfig()
-	if err != nil {
-		log.Println("Warning: Could not get config from Redis, using default settings")
-	}
-
-	if cfg != nil && cfg.Debug {
-		r.Use(middleware.RealIP)
-		r.Use(middleware.Recoverer)
-		r.Use(middleware.RequestID)
-		r.Use(middleware.Logger)
-	}
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.RequestID)
+	r.Use(middleware.Logger)
 
 	r.Use(middleware.Timeout(300 * time.Second))
 
