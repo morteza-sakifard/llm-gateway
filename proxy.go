@@ -230,13 +230,29 @@ func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Resp
 		log.Printf("Error parsing usage from response: %v", err)
 	}
 
+	var jsonResponse map[string]interface{}
+	if err := json.Unmarshal(responseBody, &jsonResponse); err == nil {
+		jsonResponse["model"] = modelName
+
+		modifiedBody, err := json.Marshal(jsonResponse)
+		if err != nil {
+			log.Printf("Error marshalling modified response body: %v", err)
+		} else {
+			responseBody = modifiedBody
+		}
+	} else {
+		log.Printf("Response is not valid JSON, passing it through without modification: %v", err)
+	}
+
 	// Copy response headers
 	for name, values := range resp.Header {
 		w.Header()[name] = values
 	}
+
+	w.Header().Del("Content-Length")
 	w.WriteHeader(resp.StatusCode)
 
-	// Write response body
+	// Write modified response body
 	if _, err := w.Write(responseBody); err != nil {
 		log.Printf("Error writing response body: %v", err)
 	}
