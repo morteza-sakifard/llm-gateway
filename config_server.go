@@ -128,7 +128,7 @@ func (cs *ConfigServer) handleConfigEndpoint(w http.ResponseWriter, r *http.Requ
 	cs.sendConfigResponse(w, isReconfiguration)
 
 	// Notify gateway about configuration
-	cs.gateway.OnConfigReceived(isReconfiguration)
+	cs.gateway.OnConfigReceived(cfg, isReconfiguration)
 }
 
 // processConfiguration handles the storage of configuration data
@@ -139,14 +139,7 @@ func (cs *ConfigServer) processConfiguration(cfg *Config) error {
 		return err
 	}
 
-	// Store configuration and data in Redis
-	log.Println("Storing configuration in Redis...")
 	redisClient := GetRedisClient()
-
-	// Store config in Redis
-	if err := redisClient.SetConfig(cfg); err != nil {
-		return err
-	}
 
 	// Store users in Redis
 	log.Println("Storing users in Redis...")

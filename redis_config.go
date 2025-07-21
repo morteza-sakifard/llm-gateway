@@ -31,28 +31,6 @@ func NewRedisConfig(addr, password string, db int) *RedisConfig {
 	}
 }
 
-func (r *RedisConfig) SetConfig(cfg *Config) error {
-	data, err := json.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	return r.client.Set(r.ctx, "config", data, 0).Err()
-}
-
-func (r *RedisConfig) GetConfig() (*Config, error) {
-	data, err := r.client.Get(r.ctx, "config").Result()
-	if err != nil {
-		return nil, err
-	}
-
-	var cfg Config
-	if err := json.Unmarshal([]byte(data), &cfg); err != nil {
-		return nil, err
-	}
-
-	return &cfg, nil
-}
-
 func (r *RedisConfig) SetUser(token string, user UserConfig) error {
 	data, err := json.Marshal(user)
 	if err != nil {

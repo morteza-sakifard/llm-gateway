@@ -10,6 +10,7 @@ import (
 
 // Gateway manages the lifecycle of both config and main servers
 type Gateway struct {
+	config         *Config
 	configReceived bool
 	configMutex    sync.RWMutex
 	mainServer     *http.Server
@@ -77,11 +78,6 @@ func (g *Gateway) startMainServer() {
 		log.Fatal("Failed to get Redis client after configuration")
 	}
 
-	cfg, err := redisClient.GetConfig()
-	if err != nil {
-		log.Fatalf("Failed to get config from Redis: %v", err)
-	}
-
 	// Initialize Redis-based rate limiter store
 	limiterStore := NewRateLimiterStore(redisClient)
 
@@ -90,7 +86,7 @@ func (g *Gateway) startMainServer() {
 
 	// Create optimized HTTP server
 	g.mainServer = &http.Server{
-		Addr:              cfg.Listen,
+		Addr:              g.config.Listen,
 		Handler:           r,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      300 * time.Second,
@@ -100,7 +96,7 @@ func (g *Gateway) startMainServer() {
 
 	// Start main HTTP server
 	go func() {
-		log.Printf("Main proxy server started on %s", cfg.Listen)
+		log.Printf("Main proxy server started on %s", g.config.Listen)
 		if err := g.mainServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Printf("Main server error: %v", err)
 		}
@@ -121,9 +117,10 @@ func (g *Gateway) shutdownMainServer() {
 }
 
 // OnConfigReceived is called when configuration is received
-func (g *Gateway) OnConfigReceived(isReconfiguration bool) {
+func (g *Gateway) OnConfigReceived(cfg *Config, isReconfiguration bool) {
 	g.configMutex.Lock()
 	g.configReceived = true
+	g.config = cfg
 	g.configMutex.Unlock()
 
 	if isReconfiguration {
