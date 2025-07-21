@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// AuthMiddleware performs full validation: token, rate limiting, and budget checks.
 func AuthMiddleware(limiter *RateLimiterStore, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
@@ -25,6 +26,7 @@ func AuthMiddleware(limiter *RateLimiterStore, next http.Handler) http.Handler {
 	})
 }
 
+// AdminMiddleware protects administrative endpoints.
 func AdminMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

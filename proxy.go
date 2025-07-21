@@ -241,3 +241,20 @@ func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Resp
 		log.Printf("Error writing response body: %v", err)
 	}
 }
+
+// ListAvailableModelsHandler handles requests to list models available for a user.
+func (p *BackendProxy) ListAvailableModelsHandler(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+
+	user, err := p.Redis.GetUser(token)
+	if err != nil {
+		http.Error(w, "Unauthorized: Invalid user token", http.StatusUnauthorized)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(user.Models); err != nil {
+		log.Printf("Error encoding model list response: %v", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	}
+}

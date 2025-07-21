@@ -30,7 +30,7 @@ func SetupRouter(limiter *RateLimiterStore) http.Handler {
 	proxy := NewBackendProxy(GetRedisClient())
 	admin := NewAdminHandler(GetRedisClient())
 
-	// Admin routes (no authentication required)
+	// Admin routes (protected by admin token)
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(AdminMiddleware())
 
@@ -61,12 +61,16 @@ func SetupRouter(limiter *RateLimiterStore) http.Handler {
 	})
 
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(func(next http.Handler) http.Handler {
-			return AuthMiddleware(limiter, next)
-		})
+		r.Get("/models", proxy.ListAvailableModelsHandler)
 
-		r.Post("/*", proxy.ProxyHandler(limiter))
-		r.Get("/*", proxy.ProxyHandler(limiter))
+		r.Group(func(r chi.Router) {
+			r.Use(func(next http.Handler) http.Handler {
+				return AuthMiddleware(limiter, next)
+			})
+
+			r.Post("/*", proxy.ProxyHandler(limiter))
+			r.Get("/*", proxy.ProxyHandler(limiter))
+		})
 	})
 
 	return r
