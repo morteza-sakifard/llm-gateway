@@ -145,7 +145,7 @@ func (r *RedisConfig) GetUserUsage(token string) (*UserUsage, error) {
 		return &UserUsage{
 			RequestCount:        0,
 			MinuteRequestCount:  0,
-			TokenUsage:          0,
+			UsageCost:           0,
 			LastResetTime:       now,
 			LastMinuteResetTime: now,
 		}, nil
@@ -158,8 +158,8 @@ func (r *RedisConfig) GetUserUsage(token string) (*UserUsage, error) {
 	if val, ok := data["minute_request_count"]; ok {
 		usage.MinuteRequestCount = parseInt64(val)
 	}
-	if val, ok := data["token_usage"]; ok {
-		usage.TokenUsage = parseInt64(val)
+	if val, ok := data["usage_cost"]; ok {
+		usage.UsageCost = parseInt64(val)
 	}
 	if val, ok := data["last_reset_time"]; ok {
 		if t, err := time.Parse(time.RFC3339, val); err == nil {
@@ -222,7 +222,7 @@ func (r *RedisConfig) ResetUserUsage(token string) error {
 	data := map[string]interface{}{
 		"request_count":          0,
 		"minute_request_count":   0,
-		"token_usage":            0,
+		"usage_cost":             0,
 		"last_reset_time":        now.Format(time.RFC3339),
 		"last_minute_reset_time": now.Format(time.RFC3339),
 	}
@@ -230,9 +230,9 @@ func (r *RedisConfig) ResetUserUsage(token string) error {
 	return r.client.HMSet(r.ctx, key, data).Err()
 }
 
-func (r *RedisConfig) IncrementTokenUsage(token string, cost int64) error {
+func (r *RedisConfig) IncrementUsageCost(token string, cost int64) error {
 	key := fmt.Sprintf("usage:%s", token)
-	return r.client.HIncrBy(r.ctx, key, "token_usage", cost).Err()
+	return r.client.HIncrBy(r.ctx, key, "usage_cost", cost).Err()
 }
 
 func (r *RedisConfig) IncrementProviderCounter(modelName string) (uint64, error) {

@@ -9,7 +9,7 @@ import (
 type UserUsage struct {
 	RequestCount        int64     `json:"request_count"`
 	MinuteRequestCount  int64     `json:"minute_request_count"`
-	TokenUsage          int64     `json:"token_usage"`
+	UsageCost           int64     `json:"usage_cost"`
 	LastResetTime       time.Time `json:"last_reset_time"`
 	LastMinuteResetTime time.Time `json:"last_minute_reset_time"`
 }
@@ -107,7 +107,7 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 	}
 
 	// Check budget limit
-	if usage.TokenUsage > int64(userConfig.Budget) {
+	if usage.UsageCost > int64(userConfig.Budget) {
 		return false, http.StatusTooManyRequests
 	}
 
@@ -141,9 +141,9 @@ func (rl *RateLimiterStore) calculateCost(promptTokens, completionTokens int, mo
 	return int64(totalCost * 100)
 }
 
-func (rl *RateLimiterStore) UpdateTokenUsage(apiKey string, promptTokens, completionTokens int, modelName string) error {
+func (rl *RateLimiterStore) UpdateUsageCost(apiKey string, promptTokens, completionTokens int, modelName string) error {
 	cost := rl.calculateCost(promptTokens, completionTokens, modelName)
-	return rl.Redis.IncrementTokenUsage(apiKey, cost)
+	return rl.Redis.IncrementUsageCost(apiKey, cost)
 }
 
 func (rl *RateLimiterStore) parseUsageFromResponse(responseBody []byte) (int, int, error) {
@@ -182,5 +182,5 @@ func (rl *RateLimiterStore) GetUserUsage(apiKey string) (int64, int64, error) {
 		return 0, 0, err
 	}
 
-	return usage.RequestCount, usage.TokenUsage, nil
+	return usage.RequestCount, usage.UsageCost, nil
 }

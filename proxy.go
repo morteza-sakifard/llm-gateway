@@ -115,14 +115,22 @@ func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc 
 			return
 		}
 
-		// Check if streaming is enabled
+		// Check if streaming is enabled and if the user originally requested usage data
 		isStreaming := false
 		if stream, ok := bodyData["stream"].(bool); ok && stream {
 			isStreaming = true
 		}
 
-		// Set stream in the main request body if streaming is detected
+		userWantsUsage := false
 		if isStreaming {
+			// Check user's original request for the include_usage flag
+			if streamOptions, ok := bodyData["stream_options"].(map[string]interface{}); ok {
+				if includeUsage, ok := streamOptions["include_usage"].(bool); ok && includeUsage {
+					userWantsUsage = true
+				}
+			}
+
+			// Always force include_usage for the backend request to get metrics
 			bodyData["stream"] = true
 			bodyData["stream_options"] = map[string]interface{}{
 				"include_usage": true,
@@ -166,14 +174,14 @@ func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc 
 
 		// Handle streaming response
 		if isStreaming {
-			p.handleStreamingResponse(w, resp, token, originalModelName, limiter)
+			p.handleStreamingResponse(w, resp, token, originalModelName, limiter, userWantsUsage)
 		} else {
 			p.handleChatResponse(w, resp, token, originalModelName, limiter)
 		}
 	}
 }
 
-func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http.Response, token, modelName string, limiter *RateLimiterStore) {
+func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http.Response, token, modelName string, limiter *RateLimiterStore, userWantsUsage bool) {
 	// Copy response headers
 	for name, values := range resp.Header {
 		w.Header()[name] = values
@@ -184,14 +192,20 @@ func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http
 	scanner := bufio.NewScanner(resp.Body)
 	for scanner.Scan() {
 		line := scanner.Text()
+		isUsageChunk := false
 
-		// Check for usage information in streaming response
+		// Check for usage information in streaming response to update internal stats
 		if strings.HasPrefix(line, "data: ") && !strings.HasPrefix(line, "data: [DONE]") {
 			if promptTokens, completionTokens, hasUsage, err := limiter.parseUsageFromStreamChunk(line); err == nil && hasUsage {
-				if err := limiter.UpdateTokenUsage(token, promptTokens, completionTokens, modelName); err != nil {
+				isUsageChunk = true
+				if err := limiter.UpdateUsageCost(token, promptTokens, completionTokens, modelName); err != nil {
 					log.Printf("Error updating token usage: %v", err)
 				}
 			}
+		}
+
+		if isUsageChunk && !userWantsUsage {
+			continue
 		}
 
 		// Write the line to the response writer
@@ -223,7 +237,7 @@ func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Resp
 
 	// Extract usage information and update token usage
 	if promptTokens, completionTokens, err := limiter.parseUsageFromResponse(responseBody); err == nil {
-		if err := limiter.UpdateTokenUsage(token, promptTokens, completionTokens, modelName); err != nil {
+		if err := limiter.UpdateUsageCost(token, promptTokens, completionTokens, modelName); err != nil {
 			log.Printf("Error updating token usage: %v", err)
 		}
 	} else {
