@@ -1,12 +1,12 @@
 package main
 
 import (
-	"log"
-	"net/http"
-	"time"
-
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"log"
+	"net/http"
+	"os"
+	"time"
 )
 
 // ConfigServer handles configuration management
@@ -24,8 +24,13 @@ func NewConfigServer(gateway *Gateway) *ConfigServer {
 
 // Start initializes and starts the configuration server
 func (cs *ConfigServer) Start() {
+	configPort := os.Getenv("CONFIG_SERVER_PORT")
+	if configPort == "" {
+		configPort = ":8081"
+	}
+
 	cs.server = &http.Server{
-		Addr:              ":8081", // Different port for config endpoint
+		Addr:              configPort,
 		Handler:           cs.setupRouter(),
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -35,8 +40,7 @@ func (cs *ConfigServer) Start() {
 
 	// Start config server in a goroutine
 	go func() {
-		log.Printf("Configuration server started on :8081")
-		log.Printf("Send POST request to http://localhost:8081/config with JSON configuration")
+		log.Printf("Configuration server started on %s", configPort)
 		if err := cs.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Config server error: %v", err)
 		}

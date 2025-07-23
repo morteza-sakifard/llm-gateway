@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"os"
 	"strings"
 )
 
@@ -37,7 +38,12 @@ func AdminMiddleware() func(http.Handler) http.Handler {
 			}
 
 			token := strings.TrimPrefix(auth, "Bearer ")
-			if token != "admin-token" {
+			adminToken := os.Getenv("ADMIN_TOKEN")
+			if adminToken == "" {
+				adminToken = "admin-token"
+			}
+
+			if token != adminToken {
 				http.Error(w, "Forbidden: Admin access required", http.StatusForbidden)
 				return
 			}
