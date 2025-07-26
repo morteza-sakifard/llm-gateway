@@ -5,14 +5,38 @@
     "password": "",
     "database": 0
   },
-  "keys": {
-    "test-key-123": {
-      "rate_limit": 200,
-      "budget": 1000,
-      "models": [
-        "gpt",
-        "mock"
-      ]
+  "teams": {
+    "team-alpha": {
+      "rate_limit": 1000,
+      "keys": {
+        "test-key-123": {
+          "rate_limit": 200,
+          "budget": 1000,
+          "models": [
+            "gpt",
+            "mock"
+          ]
+        },
+        "another-key-456": {
+          "rate_limit": 100,
+          "budget": 500,
+          "models": [
+            "gpt"
+          ]
+        }
+      }
+    },
+    "team-beta": {
+      "rate_limit": 500,
+      "keys": {
+        "beta-key-789": {
+          "rate_limit": 500,
+          "budget": 2000,
+          "models": [
+            "mock"
+          ]
+        }
+      }
     }
   },
   "models": {

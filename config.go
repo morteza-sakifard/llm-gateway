@@ -11,8 +11,13 @@ import (
 type Config struct {
 	Listen string                 `json:"listen"`
 	Redis  RedisSettings          `json:"redis"`
-	Keys   map[string]KeyConfig   `json:"keys"`
+	Teams  map[string]TeamConfig  `json:"teams"`
 	Models map[string]ModelConfig `json:"models"`
+}
+
+type TeamConfig struct {
+	RateLimit int                  `json:"rate_limit"`
+	Keys      map[string]KeyConfig `json:"keys"`
 }
 
 type RedisSettings struct {
@@ -22,6 +27,7 @@ type RedisSettings struct {
 }
 
 type KeyConfig struct {
+	TeamID    string   `json:"team_id"`
 	RateLimit int      `json:"rate_limit"`
 	Budget    int      `json:"budget"`
 	Models    []string `json:"models"`
@@ -53,7 +59,7 @@ var (
 	initOnce    sync.Once
 )
 
-// ParseConfigFromRequest parses configuration from HTTP request body
+// ParseConfigFromRequest parses and validates the configuration from an HTTP request
 func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 	// Read request body
 	body, err := io.ReadAll(r.Body)
@@ -75,26 +81,38 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 	if cfg.Redis.Address == "" {
 		return nil, fmt.Errorf("redis address is required")
 	}
-	if len(cfg.Keys) == 0 {
-		return nil, fmt.Errorf("at least one key is required")
+	if len(cfg.Teams) == 0 {
+		return nil, fmt.Errorf("at least one team is required")
 	}
 	if len(cfg.Models) == 0 {
 		return nil, fmt.Errorf("at least one model is required")
 	}
 
-	// Validate key configurations
-	for key, keyConfig := range cfg.Keys {
-		if key == "" {
-			return nil, fmt.Errorf("key cannot be empty")
+	// Validate team and key configurations
+	for teamName, teamConfig := range cfg.Teams {
+		if teamName == "" {
+			return nil, fmt.Errorf("team name cannot be empty")
 		}
-		if keyConfig.RateLimit <= 0 {
-			return nil, fmt.Errorf("key minute rate limit must be positive for key %s", key)
+		if teamConfig.RateLimit <= 0 {
+			return nil, fmt.Errorf("team rate limit must be positive for team %s", teamName)
 		}
-		if keyConfig.Budget <= 0 {
-			return nil, fmt.Errorf("key budget must be positive for key %s", key)
+		if len(teamConfig.Keys) == 0 {
+			return nil, fmt.Errorf("team must have at least one key for team %s", teamName)
 		}
-		if len(keyConfig.Models) == 0 {
-			return nil, fmt.Errorf("key must have at least one model for key %s", key)
+
+		for key, keyConfig := range teamConfig.Keys {
+			if key == "" {
+				return nil, fmt.Errorf("key cannot be empty for team %s", teamName)
+			}
+			if keyConfig.RateLimit <= 0 {
+				return nil, fmt.Errorf("key minute rate limit must be positive for key %s", key)
+			}
+			if keyConfig.Budget <= 0 {
+				return nil, fmt.Errorf("key budget must be positive for key %s", key)
+			}
+			if len(keyConfig.Models) == 0 {
+				return nil, fmt.Errorf("key must have at least one model for key %s", key)
+			}
 		}
 	}
 

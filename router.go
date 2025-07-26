@@ -21,34 +21,35 @@ func SetupRouter(limiter *RateLimiterStore) http.Handler {
 	proxy := NewBackendProxy(GetRedisClient())
 	admin := NewAdminHandler(GetRedisClient())
 
-	// Admin routes (protected by admin token)
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(AdminMiddleware())
 
-		// Health check
 		r.Get("/health", admin.HealthCheck)
 		r.Get("/health/models", admin.CheckAllModelsHealth)
 
-		// Key management
-		r.Post("/keys/{key}", admin.CreateKey)
-		r.Get("/keys/{key}", admin.GetKey)
-		r.Put("/keys/{key}", admin.UpdateKey)
-		r.Delete("/keys/{key}", admin.DeleteKey)
-		r.Get("/keys", admin.ListKeys)
-		r.Put("/keys/{key}/budget", admin.UpdateKeyBudget)
-		r.Put("/keys/{key}/rate-limit", admin.UpdateKeyRateLimit)
+		r.Post("/teams/{id}", admin.CreateTeam)
+		r.Get("/teams/{id}", admin.GetTeam)
+		r.Get("/teams", admin.ListTeams)
+		r.Delete("/teams/{id}", admin.DeleteTeam)
+		r.Put("/teams/{id}/rate-limit", admin.UpdateTeamRateLimit)
 
-		// Model management
+		r.Post("/teams/{teamID}/keys/{key}", admin.CreateKey)
+		r.Get("/teams/{teamID}/keys/{key}", admin.GetKey)
+		r.Put("/teams/{teamID}/keys/{key}", admin.UpdateKey)
+		r.Delete("/teams/{teamID}/keys/{key}", admin.DeleteKey)
+		r.Put("/teams/{teamID}/keys/{key}/budget", admin.UpdateKeyBudget)
+		r.Put("/teams/{teamID}/keys/{key}/rate-limit", admin.UpdateKeyRateLimit)
+
 		r.Post("/models/{name}", admin.CreateModel)
 		r.Get("/models/{name}", admin.GetModel)
 		r.Put("/models/{name}", admin.UpdateModel)
 		r.Delete("/models/{name}", admin.DeleteModel)
 		r.Get("/models", admin.ListModels)
 
-		// Usage management
+		r.Get("/keys", admin.ListAllKeys)
+		r.Get("/usage", admin.GetAllUsage)
 		r.Get("/usage/{key}", admin.GetKeyUsage)
 		r.Post("/usage/{key}/reset", admin.ResetKeyUsage)
-		r.Get("/usage", admin.GetAllUsage)
 	})
 
 	r.Route("/v1", func(r chi.Router) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"log"
@@ -51,35 +52,29 @@ func (cs *ConfigServer) Start() {
 func (cs *ConfigServer) setupRouter() http.Handler {
 	r := chi.NewRouter()
 
-	// Add standard middleware
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Timeout(30 * time.Second))
 
-	// Health check endpoint (no auth required for basic health check)
 	r.Get("/health", cs.handleHealthCheck)
 
-	// Configuration endpoint with admin auth
 	r.Route("/config", func(r chi.Router) {
 		r.Use(AdminMiddleware())
 		r.Post("/", cs.handleConfigEndpoint)
 	})
 
-	// Optional: Add a root endpoint for basic server info
 	r.Get("/", cs.handleRootEndpoint)
 
 	return r
 }
 
-// handleRootEndpoint provides basic server information
 func (cs *ConfigServer) handleRootEndpoint(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Write([]byte(`{"service":"LLM Gateway Configuration Server","version":"1.0","endpoints":["/config","/health"]}`))
 }
 
-// handleHealthCheck returns the current status of the gateway
 func (cs *ConfigServer) handleHealthCheck(w http.ResponseWriter, r *http.Request) {
 	configured := cs.gateway.IsConfigured()
 	mainServerRunning := cs.gateway.IsMainServerRunning()
@@ -100,14 +95,12 @@ func (cs *ConfigServer) handleHealthCheck(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// handleConfigEndpoint processes configuration requests
 func (cs *ConfigServer) handleConfigEndpoint(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	// Parse and validate configuration
 	cfg, err := ParseConfigFromRequest(r)
 	if err != nil {
 		log.Printf("Error parsing configuration: %v", err)
@@ -115,10 +108,8 @@ func (cs *ConfigServer) handleConfigEndpoint(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Check if this is a reconfiguration
 	isReconfiguration := cs.gateway.IsConfigured()
 
-	// Process the configuration
 	if err := cs.processConfiguration(cfg); err != nil {
 		log.Printf("Error processing configuration: %v", err)
 		http.Error(w, "Failed to process configuration: "+err.Error(), http.StatusInternalServerError)
@@ -127,17 +118,13 @@ func (cs *ConfigServer) handleConfigEndpoint(w http.ResponseWriter, r *http.Requ
 
 	log.Println("Configuration successfully stored!")
 
-	// Send response
 	w.Header().Set("Content-Type", "application/json")
 	cs.sendConfigResponse(w, isReconfiguration)
 
-	// Notify gateway about configuration
 	cs.gateway.OnConfigReceived(cfg, isReconfiguration)
 }
 
-// processConfiguration handles the storage of configuration data
 func (cs *ConfigServer) processConfiguration(cfg *Config) error {
-	// Initialize Redis client with the received configuration
 	log.Println("Initializing Redis client...")
 	if err := InitializeRedisClient(cfg.Redis); err != nil {
 		return err
@@ -145,15 +132,21 @@ func (cs *ConfigServer) processConfiguration(cfg *Config) error {
 
 	redisClient := GetRedisClient()
 
-	// Store keys in Redis
-	log.Println("Storing keys in Redis...")
-	for key, keyConfig := range cfg.Keys {
-		if err := redisClient.SetKey(key, keyConfig); err != nil {
-			return err
+	log.Println("Storing teams and keys in Redis...")
+	for teamID, teamConfig := range cfg.Teams {
+		teamToStore := TeamConfig{RateLimit: teamConfig.RateLimit, Keys: nil}
+		if err := redisClient.SetTeam(teamID, teamToStore); err != nil {
+			return fmt.Errorf("failed to store team %s: %w", teamID, err)
+		}
+
+		for key, keyConfig := range teamConfig.Keys {
+			keyConfig.TeamID = teamID
+			if err := redisClient.SetKey(key, keyConfig); err != nil {
+				return fmt.Errorf("failed to store key %s for team %s: %w", key, teamID, err)
+			}
 		}
 	}
 
-	// Store models in Redis
 	log.Println("Storing models in Redis...")
 	for modelName, modelConfig := range cfg.Models {
 		if modelConfig.Pricing == nil {
@@ -167,7 +160,6 @@ func (cs *ConfigServer) processConfiguration(cfg *Config) error {
 	return nil
 }
 
-// sendConfigResponse sends appropriate response based on configuration state
 func (cs *ConfigServer) sendConfigResponse(w http.ResponseWriter, isReconfiguration bool) {
 	if isReconfiguration {
 		w.WriteHeader(http.StatusOK)

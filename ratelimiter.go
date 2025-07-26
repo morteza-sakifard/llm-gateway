@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/http"
 	"time"
 )
@@ -51,42 +53,61 @@ func NewRateLimiterStore(redis *RedisConfig) *RateLimiterStore {
 }
 
 func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
-	// Get key config from Redis
 	keyConfig, err := rl.Redis.GetKey(apiKey)
 	if err != nil {
 		return false, http.StatusUnauthorized
 	}
+	if keyConfig.TeamID == "" {
+		log.Printf("Error: Key %s is not associated with any team.", apiKey)
+		return false, http.StatusInternalServerError
+	}
 
-	// Get key usage from Redis
-	usage, err := rl.Redis.GetKeyUsage(apiKey)
+	teamConfig, err := rl.Redis.GetTeam(keyConfig.TeamID)
+	if err != nil {
+		log.Printf("Error: Team %s for key %s not found.", keyConfig.TeamID, apiKey)
+		return false, http.StatusInternalServerError
+	}
+
+	keyUsage, err := rl.Redis.GetKeyUsage(apiKey)
+	if err != nil {
+		return false, http.StatusInternalServerError
+	}
+	teamUsage, err := rl.Redis.GetTeamUsage(keyConfig.TeamID)
 	if err != nil {
 		return false, http.StatusInternalServerError
 	}
 
 	now := time.Now()
 
-	// Check if we need to reset minute counters
-	if now.Sub(usage.LastMinuteResetTime) > time.Minute {
+	if now.Sub(keyUsage.LastMinuteResetTime) > time.Minute {
 		if err := rl.Redis.ResetKeyMinuteCounter(apiKey); err != nil {
 			return false, http.StatusInternalServerError
 		}
-		// Update local usage object
-		usage.MinuteRequestCount = 0
-		usage.LastMinuteResetTime = now
+		keyUsage.MinuteRequestCount = 0
+	}
+	if now.Sub(teamUsage.LastMinuteResetTime) > time.Minute {
+		if err := rl.Redis.ResetTeamMinuteCounter(keyConfig.TeamID); err != nil {
+			return false, http.StatusInternalServerError
+		}
+		teamUsage.MinuteRequestCount = 0
 	}
 
-	// Check minute limit
-	if usage.MinuteRequestCount >= int64(keyConfig.RateLimit) {
+	if keyUsage.MinuteRequestCount >= int64(keyConfig.RateLimit) {
+		return false, http.StatusTooManyRequests
+	}
+	if teamUsage.MinuteRequestCount >= int64(teamConfig.RateLimit) {
+		return false, http.StatusTooManyRequests
+	}
+	if keyUsage.UsageCost > int64(keyConfig.Budget) {
 		return false, http.StatusTooManyRequests
 	}
 
-	// Check budget limit
-	if usage.UsageCost > int64(keyConfig.Budget) {
-		return false, http.StatusTooManyRequests
-	}
-
-	// Increment counter
 	if err := rl.Redis.IncrementMinuteRequestCounter(apiKey); err != nil {
+		return false, http.StatusInternalServerError
+	}
+	if err := rl.Redis.IncrementTeamMinuteRequestCounter(keyConfig.TeamID); err != nil {
+		// Attempt to roll back for consistency
+		_ = rl.Redis.client.HIncrBy(rl.Redis.ctx, fmt.Sprintf("usage:%s", apiKey), "minute_request_count", -1).Err()
 		return false, http.StatusInternalServerError
 	}
 

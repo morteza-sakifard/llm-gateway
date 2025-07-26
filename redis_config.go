@@ -13,6 +13,11 @@ type RedisConfig struct {
 	ctx    context.Context
 }
 
+type TeamUsage struct {
+	MinuteRequestCount  int64     `json:"minute_request_count"`
+	LastMinuteResetTime time.Time `json:"last_minute_reset_time"`
+}
+
 func NewRedisConfig(addr, password string, db int) *RedisConfig {
 	rdb := redis.NewClient(&redis.Options{
 		Addr:         addr,
@@ -29,6 +34,89 @@ func NewRedisConfig(addr, password string, db int) *RedisConfig {
 		client: rdb,
 		ctx:    context.Background(),
 	}
+}
+
+func (r *RedisConfig) SetTeam(teamID string, teamConfig TeamConfig) error {
+	configToStore := map[string]interface{}{"rate_limit": teamConfig.RateLimit}
+	data, err := json.Marshal(configToStore)
+	if err != nil {
+		return err
+	}
+	return r.client.HSet(r.ctx, "teams", teamID, data).Err()
+}
+
+func (r *RedisConfig) GetTeam(teamID string) (*TeamConfig, error) {
+	data, err := r.client.HGet(r.ctx, "teams", teamID).Result()
+	if err != nil {
+		return nil, err
+	}
+
+	var teamConfig TeamConfig
+	if err := json.Unmarshal([]byte(data), &teamConfig); err != nil {
+		return nil, err
+	}
+	return &teamConfig, nil
+}
+
+func (r *RedisConfig) GetAllTeams() (map[string]TeamConfig, error) {
+	data, err := r.client.HGetAll(r.ctx, "teams").Result()
+	if err != nil {
+		return nil, err
+	}
+
+	teams := make(map[string]TeamConfig)
+	for id, teamData := range data {
+		var teamConfig TeamConfig
+		if err := json.Unmarshal([]byte(teamData), &teamConfig); err != nil {
+			return nil, err
+		}
+		teams[id] = teamConfig
+	}
+	return teams, nil
+}
+
+func (r *RedisConfig) DeleteTeam(teamID string) error {
+	return r.client.HDel(r.ctx, "teams", teamID).Err()
+}
+
+func (r *RedisConfig) GetTeamUsage(teamID string) (*TeamUsage, error) {
+	redisKey := fmt.Sprintf("usage:team:%s", teamID)
+	data, err := r.client.HGetAll(r.ctx, redisKey).Result()
+	if err != nil {
+		return nil, err
+	}
+
+	if len(data) == 0 {
+		return &TeamUsage{
+			MinuteRequestCount:  0,
+			LastMinuteResetTime: time.Now(),
+		}, nil
+	}
+
+	var usage TeamUsage
+	if val, ok := data["minute_request_count"]; ok {
+		usage.MinuteRequestCount = parseInt64(val)
+	}
+	if val, ok := data["last_minute_reset_time"]; ok {
+		if t, err := time.Parse(time.RFC3339, val); err == nil {
+			usage.LastMinuteResetTime = t
+		}
+	}
+	return &usage, nil
+}
+
+func (r *RedisConfig) IncrementTeamMinuteRequestCounter(teamID string) error {
+	redisKey := fmt.Sprintf("usage:team:%s", teamID)
+	return r.client.HIncrBy(r.ctx, redisKey, "minute_request_count", 1).Err()
+}
+
+func (r *RedisConfig) ResetTeamMinuteCounter(teamID string) error {
+	redisKey := fmt.Sprintf("usage:team:%s", teamID)
+	data := map[string]interface{}{
+		"minute_request_count":   0,
+		"last_minute_reset_time": time.Now().Format(time.RFC3339),
+	}
+	return r.client.HMSet(r.ctx, redisKey, data).Err()
 }
 
 func (r *RedisConfig) SetKey(key string, keyConfig KeyConfig) error {
