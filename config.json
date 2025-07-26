@@ -5,12 +5,9 @@
     "password": "",
     "database": 0
   },
-  "users": {
-    "token": {
-      "rate_limit": {
-        "hours": 1000,
-        "minutes": 200
-      },
+  "keys": {
+    "test-key-123": {
+      "rate_limit": 200,
       "budget": 1000,
       "models": [
         "gpt",

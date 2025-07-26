@@ -31,44 +31,44 @@ func NewRedisConfig(addr, password string, db int) *RedisConfig {
 	}
 }
 
-func (r *RedisConfig) SetUser(token string, user UserConfig) error {
-	data, err := json.Marshal(user)
+func (r *RedisConfig) SetKey(key string, keyConfig KeyConfig) error {
+	data, err := json.Marshal(keyConfig)
 	if err != nil {
 		return err
 	}
-	return r.client.HSet(r.ctx, "users", token, data).Err()
+	return r.client.HSet(r.ctx, "keys", key, data).Err()
 }
 
-func (r *RedisConfig) GetUser(token string) (*UserConfig, error) {
-	data, err := r.client.HGet(r.ctx, "users", token).Result()
+func (r *RedisConfig) GetKey(key string) (*KeyConfig, error) {
+	data, err := r.client.HGet(r.ctx, "keys", key).Result()
 	if err != nil {
 		return nil, err
 	}
 
-	var user UserConfig
-	if err := json.Unmarshal([]byte(data), &user); err != nil {
+	var keyConfig KeyConfig
+	if err := json.Unmarshal([]byte(data), &keyConfig); err != nil {
 		return nil, err
 	}
 
-	return &user, nil
+	return &keyConfig, nil
 }
 
-func (r *RedisConfig) GetAllUsers() (map[string]UserConfig, error) {
-	data, err := r.client.HGetAll(r.ctx, "users").Result()
+func (r *RedisConfig) GetAllKeys() (map[string]KeyConfig, error) {
+	data, err := r.client.HGetAll(r.ctx, "keys").Result()
 	if err != nil {
 		return nil, err
 	}
 
-	users := make(map[string]UserConfig)
-	for token, userData := range data {
-		var user UserConfig
-		if err := json.Unmarshal([]byte(userData), &user); err != nil {
+	keys := make(map[string]KeyConfig)
+	for key, keyData := range data {
+		var keyConfig KeyConfig
+		if err := json.Unmarshal([]byte(keyData), &keyConfig); err != nil {
 			return nil, err
 		}
-		users[token] = user
+		keys[key] = keyConfig
 	}
 
-	return users, nil
+	return keys, nil
 }
 
 func (r *RedisConfig) SetModel(name string, model ModelConfig) error {
@@ -111,38 +111,28 @@ func (r *RedisConfig) GetAllModels() (map[string]ModelConfig, error) {
 	return models, nil
 }
 
-func (r *RedisConfig) GetUserUsage(token string) (*UserUsage, error) {
-	key := fmt.Sprintf("usage:%s", token)
-	data, err := r.client.HGetAll(r.ctx, key).Result()
+func (r *RedisConfig) GetKeyUsage(key string) (*KeyUsage, error) {
+	redisKey := fmt.Sprintf("usage:%s", key)
+	data, err := r.client.HGetAll(r.ctx, redisKey).Result()
 	if err != nil {
 		return nil, err
 	}
 
 	if len(data) == 0 {
 		now := time.Now()
-		return &UserUsage{
-			RequestCount:        0,
+		return &KeyUsage{
 			MinuteRequestCount:  0,
 			UsageCost:           0,
-			LastResetTime:       now,
 			LastMinuteResetTime: now,
 		}, nil
 	}
 
-	var usage UserUsage
-	if val, ok := data["request_count"]; ok {
-		usage.RequestCount = parseInt64(val)
-	}
+	var usage KeyUsage
 	if val, ok := data["minute_request_count"]; ok {
 		usage.MinuteRequestCount = parseInt64(val)
 	}
 	if val, ok := data["usage_cost"]; ok {
 		usage.UsageCost = parseInt64(val)
-	}
-	if val, ok := data["last_reset_time"]; ok {
-		if t, err := time.Parse(time.RFC3339, val); err == nil {
-			usage.LastResetTime = t
-		}
 	}
 	if val, ok := data["last_minute_reset_time"]; ok {
 		if t, err := time.Parse(time.RFC3339, val); err == nil {
@@ -153,64 +143,37 @@ func (r *RedisConfig) GetUserUsage(token string) (*UserUsage, error) {
 	return &usage, nil
 }
 
-func (r *RedisConfig) IncrementRequestCounters(token string) error {
-	key := fmt.Sprintf("usage:%s", token)
-	pipe := r.client.Pipeline()
-
-	// Increment both hourly and minute counters
-	pipe.HIncrBy(r.ctx, key, "request_count", 1)
-	pipe.HIncrBy(r.ctx, key, "minute_request_count", 1)
-
-	_, err := pipe.Exec(r.ctx)
-	return err
+func (r *RedisConfig) IncrementMinuteRequestCounter(key string) error {
+	redisKey := fmt.Sprintf("usage:%s", key)
+	return r.client.HIncrBy(r.ctx, redisKey, "minute_request_count", 1).Err()
 }
 
-func (r *RedisConfig) ResetUserUsageCounters(token string, resetHourly, resetMinute bool) error {
-	key := fmt.Sprintf("usage:%s", token)
+func (r *RedisConfig) ResetKeyMinuteCounter(key string) error {
+	redisKey := fmt.Sprintf("usage:%s", key)
 
-	_, err := r.GetUserUsage(token)
-	if err != nil {
-		return err
+	data := map[string]interface{}{
+		"minute_request_count":   0,
+		"last_minute_reset_time": time.Now().Format(time.RFC3339),
 	}
 
-	data := make(map[string]interface{})
-	now := time.Now()
-
-	if resetHourly {
-		data["request_count"] = 0
-		data["last_reset_time"] = now.Format(time.RFC3339)
-	}
-
-	if resetMinute {
-		data["minute_request_count"] = 0
-		data["last_minute_reset_time"] = now.Format(time.RFC3339)
-	}
-
-	// Only update if we have changes to make
-	if len(data) > 0 {
-		return r.client.HMSet(r.ctx, key, data).Err()
-	}
-
-	return nil
+	return r.client.HMSet(r.ctx, redisKey, data).Err()
 }
 
-func (r *RedisConfig) ResetUserUsage(token string) error {
-	key := fmt.Sprintf("usage:%s", token)
+func (r *RedisConfig) ResetKeyUsage(key string) error {
+	redisKey := fmt.Sprintf("usage:%s", key)
 	now := time.Now()
 	data := map[string]interface{}{
-		"request_count":          0,
 		"minute_request_count":   0,
 		"usage_cost":             0,
-		"last_reset_time":        now.Format(time.RFC3339),
 		"last_minute_reset_time": now.Format(time.RFC3339),
 	}
 
-	return r.client.HMSet(r.ctx, key, data).Err()
+	return r.client.HMSet(r.ctx, redisKey, data).Err()
 }
 
-func (r *RedisConfig) IncrementUsageCost(token string, cost int64) error {
-	key := fmt.Sprintf("usage:%s", token)
-	return r.client.HIncrBy(r.ctx, key, "usage_cost", cost).Err()
+func (r *RedisConfig) IncrementUsageCost(key string, cost int64) error {
+	redisKey := fmt.Sprintf("usage:%s", key)
+	return r.client.HIncrBy(r.ctx, redisKey, "usage_cost", cost).Err()
 }
 
 func (r *RedisConfig) IncrementProviderCounter(modelName string) (uint64, error) {

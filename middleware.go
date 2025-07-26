@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// AuthMiddleware performs full validation: token, rate limiting, and budget checks.
+// AuthMiddleware performs rate limiting and budget checks.
 func AuthMiddleware(limiter *RateLimiterStore, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
@@ -15,9 +15,9 @@ func AuthMiddleware(limiter *RateLimiterStore, next http.Handler) http.Handler {
 			return
 		}
 
-		token := strings.TrimPrefix(auth, "Bearer ")
+		apiKey := strings.TrimPrefix(auth, "Bearer ")
 
-		allowed, reason := limiter.AllowRequest(token)
+		allowed, reason := limiter.AllowRequest(apiKey)
 		if !allowed {
 			http.Error(w, http.StatusText(reason), reason)
 			return

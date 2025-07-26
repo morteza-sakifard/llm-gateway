@@ -29,14 +29,14 @@ func SetupRouter(limiter *RateLimiterStore) http.Handler {
 		r.Get("/health", admin.HealthCheck)
 		r.Get("/health/models", admin.CheckAllModelsHealth)
 
-		// User management
-		r.Post("/users/{token}", admin.CreateUser)
-		r.Get("/users/{token}", admin.GetUser)
-		r.Put("/users/{token}", admin.UpdateUser)
-		r.Delete("/users/{token}", admin.DeleteUser)
-		r.Get("/users", admin.ListUsers)
-		r.Put("/users/{token}/budget", admin.UpdateUserBudget)
-		r.Put("/users/{token}/rate-limit", admin.UpdateUserRateLimit)
+		// Key management
+		r.Post("/keys/{key}", admin.CreateKey)
+		r.Get("/keys/{key}", admin.GetKey)
+		r.Put("/keys/{key}", admin.UpdateKey)
+		r.Delete("/keys/{key}", admin.DeleteKey)
+		r.Get("/keys", admin.ListKeys)
+		r.Put("/keys/{key}/budget", admin.UpdateKeyBudget)
+		r.Put("/keys/{key}/rate-limit", admin.UpdateKeyRateLimit)
 
 		// Model management
 		r.Post("/models/{name}", admin.CreateModel)
@@ -46,8 +46,8 @@ func SetupRouter(limiter *RateLimiterStore) http.Handler {
 		r.Get("/models", admin.ListModels)
 
 		// Usage management
-		r.Get("/usage/{token}", admin.GetUserUsage)
-		r.Post("/usage/{token}/reset", admin.ResetUserUsage)
+		r.Get("/usage/{key}", admin.GetKeyUsage)
+		r.Post("/usage/{key}/reset", admin.ResetKeyUsage)
 		r.Get("/usage", admin.GetAllUsage)
 	})
 

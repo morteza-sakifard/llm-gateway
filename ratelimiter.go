@@ -6,11 +6,9 @@ import (
 	"time"
 )
 
-type UserUsage struct {
-	RequestCount        int64     `json:"request_count"`
+type KeyUsage struct {
 	MinuteRequestCount  int64     `json:"minute_request_count"`
 	UsageCost           int64     `json:"usage_cost"`
-	LastResetTime       time.Time `json:"last_reset_time"`
 	LastMinuteResetTime time.Time `json:"last_minute_reset_time"`
 }
 
@@ -53,66 +51,42 @@ func NewRateLimiterStore(redis *RedisConfig) *RateLimiterStore {
 }
 
 func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
-	// Get user config from Redis
-	userConfig, err := rl.Redis.GetUser(apiKey)
+	// Get key config from Redis
+	keyConfig, err := rl.Redis.GetKey(apiKey)
 	if err != nil {
 		return false, http.StatusUnauthorized
 	}
 
-	// Get user usage from Redis
-	usage, err := rl.Redis.GetUserUsage(apiKey)
+	// Get key usage from Redis
+	usage, err := rl.Redis.GetKeyUsage(apiKey)
 	if err != nil {
 		return false, http.StatusInternalServerError
 	}
 
 	now := time.Now()
-	needsHourlyReset := false
-	needsMinuteReset := false
-
-	// Check if we need to reset hourly counters
-	if now.Sub(usage.LastResetTime) > time.Hour {
-		needsHourlyReset = true
-	}
 
 	// Check if we need to reset minute counters
 	if now.Sub(usage.LastMinuteResetTime) > time.Minute {
-		needsMinuteReset = true
-	}
-
-	// Reset counters if needed
-	if needsHourlyReset || needsMinuteReset {
-		if err := rl.Redis.ResetUserUsageCounters(apiKey, needsHourlyReset, needsMinuteReset); err != nil {
+		if err := rl.Redis.ResetKeyMinuteCounter(apiKey); err != nil {
 			return false, http.StatusInternalServerError
 		}
-
 		// Update local usage object
-		if needsHourlyReset {
-			usage.RequestCount = 0
-			usage.LastResetTime = now
-		}
-		if needsMinuteReset {
-			usage.MinuteRequestCount = 0
-			usage.LastMinuteResetTime = now
-		}
-	}
-
-	// Check hourly limit
-	if usage.RequestCount >= int64(userConfig.RateLimit.Hours) {
-		return false, http.StatusTooManyRequests
+		usage.MinuteRequestCount = 0
+		usage.LastMinuteResetTime = now
 	}
 
 	// Check minute limit
-	if usage.MinuteRequestCount >= int64(userConfig.RateLimit.Minutes) {
+	if usage.MinuteRequestCount >= int64(keyConfig.RateLimit) {
 		return false, http.StatusTooManyRequests
 	}
 
 	// Check budget limit
-	if usage.UsageCost > int64(userConfig.Budget) {
+	if usage.UsageCost > int64(keyConfig.Budget) {
 		return false, http.StatusTooManyRequests
 	}
 
-	// Increment both counters
-	if err := rl.Redis.IncrementRequestCounters(apiKey); err != nil {
+	// Increment counter
+	if err := rl.Redis.IncrementMinuteRequestCounter(apiKey); err != nil {
 		return false, http.StatusInternalServerError
 	}
 
@@ -174,13 +148,4 @@ func (rl *RateLimiterStore) parseUsageFromStreamChunk(line string) (int, int, bo
 	}
 
 	return 0, 0, false, nil
-}
-
-func (rl *RateLimiterStore) GetUserUsage(apiKey string) (int64, int64, error) {
-	usage, err := rl.Redis.GetUserUsage(apiKey)
-	if err != nil {
-		return 0, 0, err
-	}
-
-	return usage.RequestCount, usage.UsageCost, nil
 }

@@ -43,92 +43,92 @@ func NewAdminHandler(redis *RedisConfig) *AdminHandler {
 	return &AdminHandler{Redis: redis}
 }
 
-func (a *AdminHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
-	var user UserConfig
-	if err := json.NewDecoder(r.Body).Decode(&user); err != nil {
+func (a *AdminHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
+	var keyConfig KeyConfig
+	if err := json.NewDecoder(r.Body).Decode(&keyConfig); err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
 		return
 	}
 
-	token := chi.URLParam(r, "token")
-	if token == "" {
-		http.Error(w, "Token is required", http.StatusBadRequest)
+	key := chi.URLParam(r, "key")
+	if key == "" {
+		http.Error(w, "Key is required", http.StatusBadRequest)
 		return
 	}
 
-	if err := a.Redis.SetUser(token, user); err != nil {
-		http.Error(w, "Failed to create user", http.StatusInternalServerError)
+	if err := a.Redis.SetKey(key, keyConfig); err != nil {
+		http.Error(w, "Failed to create key", http.StatusInternalServerError)
 		return
 	}
 
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]string{"message": "User created successfully"})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Key created successfully"})
 }
 
-func (a *AdminHandler) GetUser(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	if token == "" {
-		http.Error(w, "Token is required", http.StatusBadRequest)
+func (a *AdminHandler) GetKey(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	if key == "" {
+		http.Error(w, "Key is required", http.StatusBadRequest)
 		return
 	}
 
-	user, err := a.Redis.GetUser(token)
+	keyConfig, err := a.Redis.GetKey(key)
 	if err != nil {
-		http.Error(w, "User not found", http.StatusNotFound)
+		http.Error(w, "Key not found", http.StatusNotFound)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(user)
+	json.NewEncoder(w).Encode(keyConfig)
 }
 
-func (a *AdminHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	if token == "" {
-		http.Error(w, "Token is required", http.StatusBadRequest)
+func (a *AdminHandler) UpdateKey(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	if key == "" {
+		http.Error(w, "Key is required", http.StatusBadRequest)
 		return
 	}
 
-	var user UserConfig
-	if err := json.NewDecoder(r.Body).Decode(&user); err != nil {
+	var keyConfig KeyConfig
+	if err := json.NewDecoder(r.Body).Decode(&keyConfig); err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
 		return
 	}
 
-	if err := a.Redis.SetUser(token, user); err != nil {
-		http.Error(w, "Failed to update user", http.StatusInternalServerError)
+	if err := a.Redis.SetKey(key, keyConfig); err != nil {
+		http.Error(w, "Failed to update key", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "User updated successfully"})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Key updated successfully"})
 }
 
-func (a *AdminHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	if token == "" {
-		http.Error(w, "Token is required", http.StatusBadRequest)
+func (a *AdminHandler) DeleteKey(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	if key == "" {
+		http.Error(w, "Key is required", http.StatusBadRequest)
 		return
 	}
 
-	if err := a.Redis.client.HDel(a.Redis.ctx, "users", token).Err(); err != nil {
-		http.Error(w, "Failed to delete user", http.StatusInternalServerError)
+	if err := a.Redis.client.HDel(a.Redis.ctx, "keys", key).Err(); err != nil {
+		http.Error(w, "Failed to delete key", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "User deleted successfully"})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Key deleted successfully"})
 }
 
-func (a *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
-	users, err := a.Redis.GetAllUsers()
+func (a *AdminHandler) ListKeys(w http.ResponseWriter, r *http.Request) {
+	keys, err := a.Redis.GetAllKeys()
 	if err != nil {
-		http.Error(w, "Failed to get users", http.StatusInternalServerError)
+		http.Error(w, "Failed to get keys", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(users)
+	json.NewEncoder(w).Encode(keys)
 }
 
 func (a *AdminHandler) CreateModel(w http.ResponseWriter, r *http.Request) {
@@ -225,16 +225,16 @@ func (a *AdminHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 }
 
 // Usage and statistics endpoints
-func (a *AdminHandler) GetUserUsage(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	if token == "" {
-		http.Error(w, "Token is required", http.StatusBadRequest)
+func (a *AdminHandler) GetKeyUsage(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	if key == "" {
+		http.Error(w, "Key is required", http.StatusBadRequest)
 		return
 	}
 
-	usage, err := a.Redis.GetUserUsage(token)
+	usage, err := a.Redis.GetKeyUsage(key)
 	if err != nil {
-		http.Error(w, "Failed to get user usage", http.StatusInternalServerError)
+		http.Error(w, "Failed to get key usage", http.StatusInternalServerError)
 		return
 	}
 
@@ -242,46 +242,46 @@ func (a *AdminHandler) GetUserUsage(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(usage)
 }
 
-func (a *AdminHandler) ResetUserUsage(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	if token == "" {
-		http.Error(w, "Token is required", http.StatusBadRequest)
+func (a *AdminHandler) ResetKeyUsage(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	if key == "" {
+		http.Error(w, "Key is required", http.StatusBadRequest)
 		return
 	}
 
-	if err := a.Redis.ResetUserUsage(token); err != nil {
-		http.Error(w, "Failed to reset user usage", http.StatusInternalServerError)
+	if err := a.Redis.ResetKeyUsage(key); err != nil {
+		http.Error(w, "Failed to reset key usage", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "User usage reset successfully"})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Key usage reset successfully"})
 }
 
 func (a *AdminHandler) GetAllUsage(w http.ResponseWriter, r *http.Request) {
-	users, err := a.Redis.GetAllUsers()
+	keys, err := a.Redis.GetAllKeys()
 	if err != nil {
-		http.Error(w, "Failed to get users", http.StatusInternalServerError)
+		http.Error(w, "Failed to get keys", http.StatusInternalServerError)
 		return
 	}
 
-	allUsage := make(map[string]*UserUsage)
-	for token := range users {
-		usage, err := a.Redis.GetUserUsage(token)
+	allUsage := make(map[string]*KeyUsage)
+	for key := range keys {
+		usage, err := a.Redis.GetKeyUsage(key)
 		if err != nil {
 			continue // Skip if error getting usage
 		}
-		allUsage[token] = usage
+		allUsage[key] = usage
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(allUsage)
 }
 
-func (a *AdminHandler) UpdateUserBudget(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	if token == "" {
-		http.Error(w, "Token is required", http.StatusBadRequest)
+func (a *AdminHandler) UpdateKeyBudget(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	if key == "" {
+		http.Error(w, "Key is required", http.StatusBadRequest)
 		return
 	}
 
@@ -297,20 +297,20 @@ func (a *AdminHandler) UpdateUserBudget(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	user, err := a.Redis.GetUser(token)
+	keyConfig, err := a.Redis.GetKey(key)
 	if err != nil {
-		http.Error(w, "User not found", http.StatusNotFound)
+		http.Error(w, "Key not found", http.StatusNotFound)
 		return
 	}
 
-	user.Budget = budget
-	if err := a.Redis.SetUser(token, *user); err != nil {
-		http.Error(w, "Failed to update user budget", http.StatusInternalServerError)
+	keyConfig.Budget = budget
+	if err := a.Redis.SetKey(key, *keyConfig); err != nil {
+		http.Error(w, "Failed to update key budget", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "User budget updated successfully"})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Key budget updated successfully"})
 }
 
 func (a *AdminHandler) HealthCheck(w http.ResponseWriter, r *http.Request) {
@@ -331,9 +331,11 @@ func (a *AdminHandler) CheckAllModelsHealth(w http.ResponseWriter, r *http.Reque
 	}
 
 	report := HealthCheckReport{
-		Timestamp:   time.Now(),
-		TotalModels: len(models),
-		Models:      make([]ModelHealthStatus, 0, len(models)),
+		Timestamp:      time.Now(),
+		TotalModels:    len(models),
+		HealthyCount:   0,
+		UnhealthyCount: 0,
+		Models:         make([]ModelHealthStatus, 0, len(models)),
 	}
 
 	resultChan := make(chan ModelHealthStatus, len(models))
@@ -463,60 +465,41 @@ func (a *AdminHandler) testProviderHealth(provider ProviderConfig) ProviderHealt
 	return status
 }
 
-func (a *AdminHandler) UpdateUserRateLimit(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	if token == "" {
-		http.Error(w, "Token is required", http.StatusBadRequest)
+func (a *AdminHandler) UpdateKeyRateLimit(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	if key == "" {
+		http.Error(w, "Key is required", http.StatusBadRequest)
 		return
 	}
 
-	hoursStr := r.URL.Query().Get("hours")
-	minutesStr := r.URL.Query().Get("minutes")
-
-	if hoursStr == "" && minutesStr == "" {
-		http.Error(w, "At least one of 'hours' or 'minutes' parameter is required", http.StatusBadRequest)
+	limitStr := r.URL.Query().Get("limit")
+	if limitStr == "" {
+		http.Error(w, "The 'limit' query parameter is required", http.StatusBadRequest)
 		return
 	}
 
-	user, err := a.Redis.GetUser(token)
+	keyConfig, err := a.Redis.GetKey(key)
 	if err != nil {
-		http.Error(w, "User not found", http.StatusNotFound)
+		http.Error(w, "Key not found", http.StatusNotFound)
 		return
 	}
 
-	// Update hours limit if provided
-	if hoursStr != "" {
-		hours, err := strconv.Atoi(hoursStr)
-		if err != nil {
-			http.Error(w, "Invalid hours value", http.StatusBadRequest)
-			return
-		}
-		if hours <= 0 {
-			http.Error(w, "Hours limit must be positive", http.StatusBadRequest)
-			return
-		}
-		user.RateLimit.Hours = hours
+	limit, err := strconv.Atoi(limitStr)
+	if err != nil {
+		http.Error(w, "Invalid limit value", http.StatusBadRequest)
+		return
 	}
-
-	// Update minutes limit if provided
-	if minutesStr != "" {
-		minutes, err := strconv.Atoi(minutesStr)
-		if err != nil {
-			http.Error(w, "Invalid minutes value", http.StatusBadRequest)
-			return
-		}
-		if minutes <= 0 {
-			http.Error(w, "Minutes limit must be positive", http.StatusBadRequest)
-			return
-		}
-		user.RateLimit.Minutes = minutes
+	if limit <= 0 {
+		http.Error(w, "Rate limit must be positive", http.StatusBadRequest)
+		return
 	}
+	keyConfig.RateLimit = limit
 
-	if err := a.Redis.SetUser(token, *user); err != nil {
-		http.Error(w, "Failed to update user rate limit", http.StatusInternalServerError)
+	if err := a.Redis.SetKey(key, *keyConfig); err != nil {
+		http.Error(w, "Failed to update key rate limit", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "User rate limit updated successfully"})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Key rate limit updated successfully"})
 }

@@ -145,10 +145,10 @@ func (cs *ConfigServer) processConfiguration(cfg *Config) error {
 
 	redisClient := GetRedisClient()
 
-	// Store users in Redis
-	log.Println("Storing users in Redis...")
-	for token, user := range cfg.Users {
-		if err := redisClient.SetUser(token, user); err != nil {
+	// Store keys in Redis
+	log.Println("Storing keys in Redis...")
+	for key, keyConfig := range cfg.Keys {
+		if err := redisClient.SetKey(key, keyConfig); err != nil {
 			return err
 		}
 	}

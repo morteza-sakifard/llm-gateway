@@ -11,7 +11,7 @@ import (
 type Config struct {
 	Listen string                 `json:"listen"`
 	Redis  RedisSettings          `json:"redis"`
-	Users  map[string]UserConfig  `json:"users"`
+	Keys   map[string]KeyConfig   `json:"keys"`
 	Models map[string]ModelConfig `json:"models"`
 }
 
@@ -21,15 +21,10 @@ type RedisSettings struct {
 	Database int    `json:"database"`
 }
 
-type RateLimit struct {
-	Hours   int `json:"hours"`
-	Minutes int `json:"minutes"`
-}
-
-type UserConfig struct {
-	RateLimit RateLimit `json:"rate_limit"`
-	Budget    int       `json:"budget"`
-	Models    []string  `json:"models"`
+type KeyConfig struct {
+	RateLimit int      `json:"rate_limit"`
+	Budget    int      `json:"budget"`
+	Models    []string `json:"models"`
 }
 
 type ModelConfig struct {
@@ -80,29 +75,26 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 	if cfg.Redis.Address == "" {
 		return nil, fmt.Errorf("redis address is required")
 	}
-	if len(cfg.Users) == 0 {
-		return nil, fmt.Errorf("at least one user is required")
+	if len(cfg.Keys) == 0 {
+		return nil, fmt.Errorf("at least one key is required")
 	}
 	if len(cfg.Models) == 0 {
 		return nil, fmt.Errorf("at least one model is required")
 	}
 
-	// Validate user configurations
-	for token, user := range cfg.Users {
-		if token == "" {
-			return nil, fmt.Errorf("user token cannot be empty")
+	// Validate key configurations
+	for key, keyConfig := range cfg.Keys {
+		if key == "" {
+			return nil, fmt.Errorf("key cannot be empty")
 		}
-		if user.RateLimit.Hours <= 0 {
-			return nil, fmt.Errorf("user hourly rate limit must be positive for user %s", token)
+		if keyConfig.RateLimit <= 0 {
+			return nil, fmt.Errorf("key minute rate limit must be positive for key %s", key)
 		}
-		if user.RateLimit.Minutes <= 0 {
-			return nil, fmt.Errorf("user minute rate limit must be positive for user %s", token)
+		if keyConfig.Budget <= 0 {
+			return nil, fmt.Errorf("key budget must be positive for key %s", key)
 		}
-		if user.Budget <= 0 {
-			return nil, fmt.Errorf("user budget must be positive for user %s", token)
-		}
-		if len(user.Models) == 0 {
-			return nil, fmt.Errorf("user must have at least one model for user %s", token)
+		if len(keyConfig.Models) == 0 {
+			return nil, fmt.Errorf("key must have at least one model for key %s", key)
 		}
 	}
 

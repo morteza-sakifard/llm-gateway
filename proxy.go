@@ -63,8 +63,8 @@ func (p *BackendProxy) getNextProvider(modelName string) *ProviderConfig {
 func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Fast path: check authorization first
-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		user, err := p.Redis.GetUser(token)
+		apiKey := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		keyConfig, err := p.Redis.GetKey(apiKey)
 		if err != nil {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
@@ -96,9 +96,9 @@ func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc 
 			return
 		}
 
-		// Check if user is allowed to use this model
+		// Check if key is allowed to use this model
 		allowed := false
-		for _, allowedModel := range user.Models {
+		for _, allowedModel := range keyConfig.Models {
 			if allowedModel == modelName {
 				allowed = true
 				break
@@ -174,14 +174,14 @@ func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc 
 
 		// Handle streaming response
 		if isStreaming {
-			p.handleStreamingResponse(w, resp, token, originalModelName, limiter, userWantsUsage)
+			p.handleStreamingResponse(w, resp, apiKey, originalModelName, limiter, userWantsUsage)
 		} else {
-			p.handleChatResponse(w, resp, token, originalModelName, limiter)
+			p.handleChatResponse(w, resp, apiKey, originalModelName, limiter)
 		}
 	}
 }
 
-func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http.Response, token, modelName string, limiter *RateLimiterStore, userWantsUsage bool) {
+func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http.Response, apiKey, modelName string, limiter *RateLimiterStore, userWantsUsage bool) {
 	// Copy response headers
 	for name, values := range resp.Header {
 		w.Header()[name] = values
@@ -198,7 +198,7 @@ func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http
 		if strings.HasPrefix(line, "data: ") && !strings.HasPrefix(line, "data: [DONE]") {
 			if promptTokens, completionTokens, hasUsage, err := limiter.parseUsageFromStreamChunk(line); err == nil && hasUsage {
 				isUsageChunk = true
-				if err := limiter.UpdateUsageCost(token, promptTokens, completionTokens, modelName); err != nil {
+				if err := limiter.UpdateUsageCost(apiKey, promptTokens, completionTokens, modelName); err != nil {
 					log.Printf("Error updating token usage: %v", err)
 				}
 			}
@@ -226,7 +226,7 @@ func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http
 	}
 }
 
-func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Response, token, modelName string, limiter *RateLimiterStore) {
+func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Response, apiKey, modelName string, limiter *RateLimiterStore) {
 	// Read response body first to extract usage information
 	responseBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -237,7 +237,7 @@ func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Resp
 
 	// Extract usage information and update token usage
 	if promptTokens, completionTokens, err := limiter.parseUsageFromResponse(responseBody); err == nil {
-		if err := limiter.UpdateUsageCost(token, promptTokens, completionTokens, modelName); err != nil {
+		if err := limiter.UpdateUsageCost(apiKey, promptTokens, completionTokens, modelName); err != nil {
 			log.Printf("Error updating token usage: %v", err)
 		}
 	} else {
@@ -272,18 +272,18 @@ func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Resp
 	}
 }
 
-// ListAvailableModelsHandler handles requests to list models available for a user.
+// ListAvailableModelsHandler handles requests to list models available for a key.
 func (p *BackendProxy) ListAvailableModelsHandler(w http.ResponseWriter, r *http.Request) {
-	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	apiKey := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 
-	user, err := p.Redis.GetUser(token)
+	keyConfig, err := p.Redis.GetKey(apiKey)
 	if err != nil {
-		http.Error(w, "Unauthorized: Invalid user token", http.StatusUnauthorized)
+		http.Error(w, "Unauthorized: Invalid API key", http.StatusUnauthorized)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(user.Models); err != nil {
+	if err := json.NewEncoder(w).Encode(keyConfig.Models); err != nil {
 		log.Printf("Error encoding model list response: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 	}
