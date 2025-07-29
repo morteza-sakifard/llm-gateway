@@ -15,6 +15,7 @@ type RedisConfig struct {
 
 type TeamUsage struct {
 	MinuteRequestCount  int64     `json:"minute_request_count"`
+	UsageCost           int64     `json:"usage_cost"`
 	LastMinuteResetTime time.Time `json:"last_minute_reset_time"`
 }
 
@@ -37,7 +38,10 @@ func NewRedisConfig(addr, password string, db int) *RedisConfig {
 }
 
 func (r *RedisConfig) SetTeam(teamID string, teamConfig TeamConfig) error {
-	configToStore := map[string]interface{}{"rate_limit": teamConfig.RateLimit}
+	configToStore := map[string]interface{}{
+		"rate_limit": teamConfig.RateLimit,
+		"budget":     teamConfig.Budget,
+	}
 	data, err := json.Marshal(configToStore)
 	if err != nil {
 		return err
@@ -89,6 +93,7 @@ func (r *RedisConfig) GetTeamUsage(teamID string) (*TeamUsage, error) {
 	if len(data) == 0 {
 		return &TeamUsage{
 			MinuteRequestCount:  0,
+			UsageCost:           0,
 			LastMinuteResetTime: time.Now(),
 		}, nil
 	}
@@ -96,6 +101,9 @@ func (r *RedisConfig) GetTeamUsage(teamID string) (*TeamUsage, error) {
 	var usage TeamUsage
 	if val, ok := data["minute_request_count"]; ok {
 		usage.MinuteRequestCount = parseInt64(val)
+	}
+	if val, ok := data["usage_cost"]; ok {
+		usage.UsageCost = parseInt64(val)
 	}
 	if val, ok := data["last_minute_reset_time"]; ok {
 		if t, err := time.Parse(time.RFC3339, val); err == nil {
@@ -245,23 +253,6 @@ func (r *RedisConfig) ResetKeyMinuteCounter(key string) error {
 	}
 
 	return r.client.HMSet(r.ctx, redisKey, data).Err()
-}
-
-func (r *RedisConfig) ResetKeyUsage(key string) error {
-	redisKey := fmt.Sprintf("usage:%s", key)
-	now := time.Now()
-	data := map[string]interface{}{
-		"minute_request_count":   0,
-		"usage_cost":             0,
-		"last_minute_reset_time": now.Format(time.RFC3339),
-	}
-
-	return r.client.HMSet(r.ctx, redisKey, data).Err()
-}
-
-func (r *RedisConfig) IncrementUsageCost(key string, cost int64) error {
-	redisKey := fmt.Sprintf("usage:%s", key)
-	return r.client.HIncrBy(r.ctx, redisKey, "usage_cost", cost).Err()
 }
 
 func (r *RedisConfig) IncrementProviderCounter(modelName string) (uint64, error) {

@@ -17,6 +17,7 @@ type Config struct {
 
 type TeamConfig struct {
 	RateLimit int                  `json:"rate_limit"`
+	Budget    int                  `json:"budget"`
 	Keys      map[string]KeyConfig `json:"keys"`
 }
 
@@ -29,7 +30,6 @@ type RedisSettings struct {
 type KeyConfig struct {
 	TeamID    string   `json:"team_id"`
 	RateLimit int      `json:"rate_limit"`
-	Budget    int      `json:"budget"`
 	Models    []string `json:"models"`
 }
 
@@ -96,6 +96,9 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 		if teamConfig.RateLimit <= 0 {
 			return nil, fmt.Errorf("team rate limit must be positive for team %s", teamName)
 		}
+		if teamConfig.Budget <= 0 {
+			return nil, fmt.Errorf("team budget must be positive for team %s", teamName)
+		}
 		if len(teamConfig.Keys) == 0 {
 			return nil, fmt.Errorf("team must have at least one key for team %s", teamName)
 		}
@@ -106,9 +109,6 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 			}
 			if keyConfig.RateLimit <= 0 {
 				return nil, fmt.Errorf("key minute rate limit must be positive for key %s", key)
-			}
-			if keyConfig.Budget <= 0 {
-				return nil, fmt.Errorf("key budget must be positive for key %s", key)
 			}
 			if len(keyConfig.Models) == 0 {
 				return nil, fmt.Errorf("key must have at least one model for key %s", key)

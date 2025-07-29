@@ -172,6 +172,28 @@ func (a *AdminHandler) UpdateTeamRateLimit(w http.ResponseWriter, r *http.Reques
 	json.NewEncoder(w).Encode(map[string]string{"message": "Team rate limit updated successfully"})
 }
 
+func (a *AdminHandler) UpdateTeamBudget(w http.ResponseWriter, r *http.Request) {
+	teamID := chi.URLParam(r, "id")
+	budgetStr := r.URL.Query().Get("budget")
+	budget, err := strconv.Atoi(budgetStr)
+	if err != nil || budgetStr == "" {
+		http.Error(w, "Invalid or missing 'budget' query parameter", http.StatusBadRequest)
+		return
+	}
+	teamConfig, err := a.Redis.GetTeam(teamID)
+	if err != nil {
+		http.Error(w, "Team not found", http.StatusNotFound)
+		return
+	}
+	teamConfig.Budget = budget
+	if err := a.Redis.SetTeam(teamID, *teamConfig); err != nil {
+		http.Error(w, "Failed to update team budget", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"message": "Team budget updated successfully"})
+}
+
 // Key Handlers
 func (a *AdminHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
 	teamID := chi.URLParam(r, "teamID")
@@ -270,28 +292,6 @@ func (a *AdminHandler) ListAllKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(keys)
-}
-
-func (a *AdminHandler) UpdateKeyBudget(w http.ResponseWriter, r *http.Request) {
-	key := chi.URLParam(r, "key")
-	budgetStr := r.URL.Query().Get("budget")
-	budget, err := strconv.Atoi(budgetStr)
-	if err != nil || budgetStr == "" {
-		http.Error(w, "Invalid or missing budget parameter", http.StatusBadRequest)
-		return
-	}
-	keyConfig, err := a.Redis.GetKey(key)
-	if err != nil {
-		http.Error(w, "Key not found", http.StatusNotFound)
-		return
-	}
-	keyConfig.Budget = budget
-	if err := a.Redis.SetKey(key, *keyConfig); err != nil {
-		http.Error(w, "Failed to update key budget", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "Key budget updated successfully"})
 }
 
 func (a *AdminHandler) UpdateKeyRateLimit(w http.ResponseWriter, r *http.Request) {
@@ -408,19 +408,38 @@ func (a *AdminHandler) GetKeyUsage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(usage)
 }
-func (a *AdminHandler) ResetKeyUsage(w http.ResponseWriter, r *http.Request) {
+func (a *AdminHandler) ResetKeyLimit(w http.ResponseWriter, r *http.Request) {
 	key := chi.URLParam(r, "key")
 	if key == "" {
 		http.Error(w, "Key is required", http.StatusBadRequest)
 		return
 	}
-	if err := a.Redis.ResetKeyUsage(key); err != nil {
-		http.Error(w, "Failed to reset key usage", http.StatusInternalServerError)
+	if err := a.Redis.ResetKeyMinuteCounter(key); err != nil {
+		http.Error(w, "Failed to reset key limit", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "Key usage reset successfully"})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Key limit reset successfully"})
 }
+
+func (a *AdminHandler) ResetTeamLimit(w http.ResponseWriter, r *http.Request) {
+	teamID := chi.URLParam(r, "id")
+	if teamID == "" {
+		http.Error(w, "Team ID is required", http.StatusBadRequest)
+		return
+	}
+	if _, err := a.Redis.GetTeam(teamID); err != nil {
+		http.Error(w, "Team not found", http.StatusNotFound)
+		return
+	}
+	if err := a.Redis.ResetTeamMinuteCounter(teamID); err != nil {
+		http.Error(w, "Failed to reset team limit", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"message": "Team limit reset successfully"})
+}
+
 func (a *AdminHandler) GetAllUsage(w http.ResponseWriter, r *http.Request) {
 	keys, err := a.Redis.GetAllKeys()
 	if err != nil {

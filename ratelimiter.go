@@ -98,8 +98,9 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 	if teamUsage.MinuteRequestCount >= int64(teamConfig.RateLimit) {
 		return false, http.StatusTooManyRequests
 	}
-	if keyUsage.UsageCost > int64(keyConfig.Budget) {
-		return false, http.StatusTooManyRequests
+	if teamUsage.UsageCost >= int64(teamConfig.Budget) {
+		log.Printf("Team '%s' has exceeded its budget.", keyConfig.TeamID)
+		return false, http.StatusPaymentRequired
 	}
 
 	if err := rl.Redis.IncrementMinuteRequestCounter(apiKey); err != nil {
@@ -138,7 +139,24 @@ func (rl *RateLimiterStore) calculateCost(promptTokens, completionTokens int, mo
 
 func (rl *RateLimiterStore) UpdateUsageCost(apiKey string, promptTokens, completionTokens int, modelName string) error {
 	cost := rl.calculateCost(promptTokens, completionTokens, modelName)
-	return rl.Redis.IncrementUsageCost(apiKey, cost)
+
+	keyConfig, err := rl.Redis.GetKey(apiKey)
+	if err != nil {
+		log.Printf("Error getting key config for '%s' while updating usage: %v", apiKey, err)
+		return err
+	}
+
+	pipe := rl.Redis.client.Pipeline()
+	keyUsageKey := fmt.Sprintf("usage:%s", apiKey)
+	teamUsageKey := fmt.Sprintf("usage:team:%s", keyConfig.TeamID)
+	pipe.HIncrBy(rl.Redis.ctx, keyUsageKey, "usage_cost", cost)
+	pipe.HIncrBy(rl.Redis.ctx, teamUsageKey, "usage_cost", cost)
+	_, err = pipe.Exec(rl.Redis.ctx)
+
+	if err != nil {
+		log.Printf("Failed to update usage cost for key '%s' and team '%s': %v", apiKey, keyConfig.TeamID, err)
+	}
+	return err
 }
 
 func (rl *RateLimiterStore) parseUsageFromResponse(responseBody []byte) (int, int, error) {
