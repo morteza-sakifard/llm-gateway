@@ -134,8 +134,7 @@ func (cs *ConfigServer) processConfiguration(cfg *Config) error {
 
 	log.Println("Storing teams and keys in Redis...")
 	for teamID, teamConfig := range cfg.Teams {
-		teamToStore := TeamConfig{RequestsPerMinute: teamConfig.RequestsPerMinute, TokensPerMinute: teamConfig.TokensPerMinute, Budget: teamConfig.Budget, Keys: nil}
-		if err := redisClient.SetTeam(teamID, teamToStore); err != nil {
+		if err := redisClient.SetTeam(teamID, teamConfig); err != nil {
 			return fmt.Errorf("failed to store team %s: %w", teamID, err)
 		}
 

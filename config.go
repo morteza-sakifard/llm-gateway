@@ -15,11 +15,15 @@ type Config struct {
 	Models map[string]ModelConfig `json:"models"`
 }
 
+type RateLimitConfig struct {
+	RequestsPerMinute int `json:"requests_per_minute"`
+	TokensPerMinute   int `json:"tokens_per_minute"`
+}
+
 type TeamConfig struct {
-	RequestsPerMinute int                  `json:"requests_per_minute"`
-	TokensPerMinute   int                  `json:"tokens_per_minute"`
-	Budget            int                  `json:"budget"`
-	Keys              map[string]KeyConfig `json:"keys"`
+	RateLimit RateLimitConfig      `json:"rate_limit"`
+	Budget    int                  `json:"budget"`
+	Keys      map[string]KeyConfig `json:"keys"`
 }
 
 type RedisSettings struct {
@@ -29,10 +33,9 @@ type RedisSettings struct {
 }
 
 type KeyConfig struct {
-	TeamID            string   `json:"team_id"`
-	RequestsPerMinute int      `json:"requests_per_minute"`
-	TokensPerMinute   int      `json:"tokens_per_minute"`
-	Models            []string `json:"models"`
+	TeamID    string          `json:"team_id"`
+	RateLimit RateLimitConfig `json:"rate_limit"`
+	Models    []string        `json:"models"`
 }
 
 type ModelConfig struct {
@@ -95,10 +98,10 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 		if teamName == "" {
 			return nil, fmt.Errorf("team name cannot be empty")
 		}
-		if teamConfig.RequestsPerMinute <= 0 {
+		if teamConfig.RateLimit.RequestsPerMinute <= 0 {
 			return nil, fmt.Errorf("team requests per minute (RPM) must be positive for team %s", teamName)
 		}
-		if teamConfig.TokensPerMinute < 0 {
+		if teamConfig.RateLimit.TokensPerMinute < 0 {
 			return nil, fmt.Errorf("team tokens per minute (TPM) must be non-negative for team %s", teamName)
 		}
 		if teamConfig.Budget <= 0 {
@@ -112,10 +115,10 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 			if key == "" {
 				return nil, fmt.Errorf("key cannot be empty for team %s", teamName)
 			}
-			if keyConfig.RequestsPerMinute <= 0 {
+			if keyConfig.RateLimit.RequestsPerMinute <= 0 {
 				return nil, fmt.Errorf("key requests per minute (RPM) must be positive for key %s", key)
 			}
-			if keyConfig.TokensPerMinute < 0 {
+			if keyConfig.RateLimit.TokensPerMinute < 0 {
 				return nil, fmt.Errorf("key tokens per minute (TPM) must be non-negative for key %s", key)
 			}
 			if len(keyConfig.Models) == 0 {

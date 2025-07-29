@@ -163,7 +163,7 @@ func (a *AdminHandler) UpdateTeamRPM(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Team not found", http.StatusNotFound)
 		return
 	}
-	teamConfig.RequestsPerMinute = limit
+	teamConfig.RateLimit.RequestsPerMinute = limit
 	if err := a.Redis.SetTeam(teamID, *teamConfig); err != nil {
 		http.Error(w, "Failed to update team RPM", http.StatusInternalServerError)
 		return
@@ -185,7 +185,7 @@ func (a *AdminHandler) UpdateTeamTPM(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Team not found", http.StatusNotFound)
 		return
 	}
-	teamConfig.TokensPerMinute = limit
+	teamConfig.RateLimit.TokensPerMinute = limit
 	if err := a.Redis.SetTeam(teamID, *teamConfig); err != nil {
 		http.Error(w, "Failed to update team TPM", http.StatusInternalServerError)
 		return
@@ -329,7 +329,7 @@ func (a *AdminHandler) UpdateKeyRPM(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Key not found", http.StatusNotFound)
 		return
 	}
-	keyConfig.RequestsPerMinute = limit
+	keyConfig.RateLimit.RequestsPerMinute = limit
 	if err := a.Redis.SetKey(key, *keyConfig); err != nil {
 		http.Error(w, "Failed to update key RPM", http.StatusInternalServerError)
 		return
@@ -351,7 +351,7 @@ func (a *AdminHandler) UpdateKeyTPM(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Key not found", http.StatusNotFound)
 		return
 	}
-	keyConfig.TokensPerMinute = limit
+	keyConfig.RateLimit.TokensPerMinute = limit
 	if err := a.Redis.SetKey(key, *keyConfig); err != nil {
 		http.Error(w, "Failed to update key TPM", http.StatusInternalServerError)
 		return

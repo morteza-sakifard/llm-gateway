@@ -7,21 +7,27 @@
   },
   "teams": {
     "team-alpha": {
-      "requests_per_minute": 1000,
-      "tokens_per_minute": 50000,
+      "rate_limit": {
+        "requests_per_minute": 1000,
+        "tokens_per_minute": 50000
+      },
       "budget": 1500,
       "keys": {
         "test-key-123": {
-          "requests_per_minute": 200,
-          "tokens_per_minute": 10000,
+          "rate_limit": {
+            "requests_per_minute": 200,
+            "tokens_per_minute": 10000
+          },
           "models": [
             "gpt",
             "mock"
           ]
         },
         "another-key-456": {
-          "requests_per_minute": 100,
-          "tokens_per_minute": 0,
+          "rate_limit": {
+            "requests_per_minute": 100,
+            "tokens_per_minute": 0
+          },
           "models": [
             "gpt"
           ]
@@ -29,13 +35,17 @@
       }
     },
     "team-beta": {
-      "requests_per_minute": 500,
-      "tokens_per_minute": 25000,
+      "rate_limit": {
+        "requests_per_minute": 500,
+        "tokens_per_minute": 25000
+      },
       "budget": 2000,
       "keys": {
         "beta-key-789": {
-          "requests_per_minute": 500,
-          "tokens_per_minute": 25000,
+          "rate_limit": {
+            "requests_per_minute": 500,
+            "tokens_per_minute": 25000
+          },
           "models": [
             "mock"
           ]
