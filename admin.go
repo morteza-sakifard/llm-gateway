@@ -150,7 +150,7 @@ func (a *AdminHandler) DeleteTeam(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *AdminHandler) UpdateTeamRateLimit(w http.ResponseWriter, r *http.Request) {
+func (a *AdminHandler) UpdateTeamRPM(w http.ResponseWriter, r *http.Request) {
 	teamID := chi.URLParam(r, "id")
 	limitStr := r.URL.Query().Get("limit")
 	limit, err := strconv.Atoi(limitStr)
@@ -163,13 +163,13 @@ func (a *AdminHandler) UpdateTeamRateLimit(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "Team not found", http.StatusNotFound)
 		return
 	}
-	teamConfig.RateLimit = limit
+	teamConfig.RequestsPerMinute = limit
 	if err := a.Redis.SetTeam(teamID, *teamConfig); err != nil {
-		http.Error(w, "Failed to update team rate limit", http.StatusInternalServerError)
+		http.Error(w, "Failed to update team RPM", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "Team rate limit updated successfully"})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Team RPM updated successfully"})
 }
 
 func (a *AdminHandler) UpdateTeamBudget(w http.ResponseWriter, r *http.Request) {
@@ -294,7 +294,7 @@ func (a *AdminHandler) ListAllKeys(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(keys)
 }
 
-func (a *AdminHandler) UpdateKeyRateLimit(w http.ResponseWriter, r *http.Request) {
+func (a *AdminHandler) UpdateKeyRPM(w http.ResponseWriter, r *http.Request) {
 	key := chi.URLParam(r, "key")
 	limitStr := r.URL.Query().Get("limit")
 	limit, err := strconv.Atoi(limitStr)
@@ -307,13 +307,13 @@ func (a *AdminHandler) UpdateKeyRateLimit(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Key not found", http.StatusNotFound)
 		return
 	}
-	keyConfig.RateLimit = limit
+	keyConfig.RequestsPerMinute = limit
 	if err := a.Redis.SetKey(key, *keyConfig); err != nil {
-		http.Error(w, "Failed to update key rate limit", http.StatusInternalServerError)
+		http.Error(w, "Failed to update key RPM", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "Key rate limit updated successfully"})
+	json.NewEncoder(w).Encode(map[string]string{"message": "Key RPM updated successfully"})
 }
 
 // Model Handlers (Unchanged)

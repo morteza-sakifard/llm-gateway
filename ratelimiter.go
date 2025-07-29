@@ -92,10 +92,10 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 		teamUsage.MinuteRequestCount = 0
 	}
 
-	if keyUsage.MinuteRequestCount >= int64(keyConfig.RateLimit) {
+	if keyUsage.MinuteRequestCount >= int64(keyConfig.RequestsPerMinute) {
 		return false, http.StatusTooManyRequests
 	}
-	if teamUsage.MinuteRequestCount >= int64(teamConfig.RateLimit) {
+	if teamUsage.MinuteRequestCount >= int64(teamConfig.RequestsPerMinute) {
 		return false, http.StatusTooManyRequests
 	}
 	if teamUsage.UsageCost >= int64(teamConfig.Budget) {
