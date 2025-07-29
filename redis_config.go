@@ -15,6 +15,7 @@ type RedisConfig struct {
 
 type TeamUsage struct {
 	MinuteRequestCount  int64     `json:"minute_request_count"`
+	MinuteTokenCount    int64     `json:"minute_token_count"`
 	UsageCost           int64     `json:"usage_cost"`
 	LastMinuteResetTime time.Time `json:"last_minute_reset_time"`
 }
@@ -40,6 +41,7 @@ func NewRedisConfig(addr, password string, db int) *RedisConfig {
 func (r *RedisConfig) SetTeam(teamID string, teamConfig TeamConfig) error {
 	configToStore := map[string]interface{}{
 		"requests_per_minute": teamConfig.RequestsPerMinute,
+		"tokens_per_minute":   teamConfig.TokensPerMinute,
 		"budget":              teamConfig.Budget,
 	}
 	data, err := json.Marshal(configToStore)
@@ -93,6 +95,7 @@ func (r *RedisConfig) GetTeamUsage(teamID string) (*TeamUsage, error) {
 	if len(data) == 0 {
 		return &TeamUsage{
 			MinuteRequestCount:  0,
+			MinuteTokenCount:    0,
 			UsageCost:           0,
 			LastMinuteResetTime: time.Now(),
 		}, nil
@@ -101,6 +104,9 @@ func (r *RedisConfig) GetTeamUsage(teamID string) (*TeamUsage, error) {
 	var usage TeamUsage
 	if val, ok := data["minute_request_count"]; ok {
 		usage.MinuteRequestCount = parseInt64(val)
+	}
+	if val, ok := data["minute_token_count"]; ok {
+		usage.MinuteTokenCount = parseInt64(val)
 	}
 	if val, ok := data["usage_cost"]; ok {
 		usage.UsageCost = parseInt64(val)
@@ -122,6 +128,7 @@ func (r *RedisConfig) ResetTeamMinuteCounter(teamID string) error {
 	redisKey := fmt.Sprintf("usage:team:%s", teamID)
 	data := map[string]interface{}{
 		"minute_request_count":   0,
+		"minute_token_count":     0,
 		"last_minute_reset_time": time.Now().Format(time.RFC3339),
 	}
 	return r.client.HMSet(r.ctx, redisKey, data).Err()
@@ -218,6 +225,7 @@ func (r *RedisConfig) GetKeyUsage(key string) (*KeyUsage, error) {
 		now := time.Now()
 		return &KeyUsage{
 			MinuteRequestCount:  0,
+			MinuteTokenCount:    0,
 			UsageCost:           0,
 			LastMinuteResetTime: now,
 		}, nil
@@ -226,6 +234,9 @@ func (r *RedisConfig) GetKeyUsage(key string) (*KeyUsage, error) {
 	var usage KeyUsage
 	if val, ok := data["minute_request_count"]; ok {
 		usage.MinuteRequestCount = parseInt64(val)
+	}
+	if val, ok := data["minute_token_count"]; ok {
+		usage.MinuteTokenCount = parseInt64(val)
 	}
 	if val, ok := data["usage_cost"]; ok {
 		usage.UsageCost = parseInt64(val)
@@ -249,6 +260,7 @@ func (r *RedisConfig) ResetKeyMinuteCounter(key string) error {
 
 	data := map[string]interface{}{
 		"minute_request_count":   0,
+		"minute_token_count":     0,
 		"last_minute_reset_time": time.Now().Format(time.RFC3339),
 	}
 

@@ -17,6 +17,7 @@ type Config struct {
 
 type TeamConfig struct {
 	RequestsPerMinute int                  `json:"requests_per_minute"`
+	TokensPerMinute   int                  `json:"tokens_per_minute"`
 	Budget            int                  `json:"budget"`
 	Keys              map[string]KeyConfig `json:"keys"`
 }
@@ -30,6 +31,7 @@ type RedisSettings struct {
 type KeyConfig struct {
 	TeamID            string   `json:"team_id"`
 	RequestsPerMinute int      `json:"requests_per_minute"`
+	TokensPerMinute   int      `json:"tokens_per_minute"`
 	Models            []string `json:"models"`
 }
 
@@ -96,6 +98,9 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 		if teamConfig.RequestsPerMinute <= 0 {
 			return nil, fmt.Errorf("team requests per minute (RPM) must be positive for team %s", teamName)
 		}
+		if teamConfig.TokensPerMinute < 0 {
+			return nil, fmt.Errorf("team tokens per minute (TPM) must be non-negative for team %s", teamName)
+		}
 		if teamConfig.Budget <= 0 {
 			return nil, fmt.Errorf("team budget must be positive for team %s", teamName)
 		}
@@ -109,6 +114,9 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 			}
 			if keyConfig.RequestsPerMinute <= 0 {
 				return nil, fmt.Errorf("key requests per minute (RPM) must be positive for key %s", key)
+			}
+			if keyConfig.TokensPerMinute < 0 {
+				return nil, fmt.Errorf("key tokens per minute (TPM) must be non-negative for key %s", key)
 			}
 			if len(keyConfig.Models) == 0 {
 				return nil, fmt.Errorf("key must have at least one model for key %s", key)

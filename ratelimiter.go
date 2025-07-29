@@ -10,6 +10,7 @@ import (
 
 type KeyUsage struct {
 	MinuteRequestCount  int64     `json:"minute_request_count"`
+	MinuteTokenCount    int64     `json:"minute_token_count"`
 	UsageCost           int64     `json:"usage_cost"`
 	LastMinuteResetTime time.Time `json:"last_minute_reset_time"`
 }
@@ -84,18 +85,26 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 			return false, http.StatusInternalServerError
 		}
 		keyUsage.MinuteRequestCount = 0
+		keyUsage.MinuteTokenCount = 0
 	}
 	if now.Sub(teamUsage.LastMinuteResetTime) > time.Minute {
 		if err := rl.Redis.ResetTeamMinuteCounter(keyConfig.TeamID); err != nil {
 			return false, http.StatusInternalServerError
 		}
 		teamUsage.MinuteRequestCount = 0
+		teamUsage.MinuteTokenCount = 0
 	}
 
 	if keyUsage.MinuteRequestCount >= int64(keyConfig.RequestsPerMinute) {
 		return false, http.StatusTooManyRequests
 	}
 	if teamUsage.MinuteRequestCount >= int64(teamConfig.RequestsPerMinute) {
+		return false, http.StatusTooManyRequests
+	}
+	if keyConfig.TokensPerMinute > 0 && keyUsage.MinuteTokenCount >= int64(keyConfig.TokensPerMinute) {
+		return false, http.StatusTooManyRequests
+	}
+	if teamConfig.TokensPerMinute > 0 && teamUsage.MinuteTokenCount >= int64(teamConfig.TokensPerMinute) {
 		return false, http.StatusTooManyRequests
 	}
 	if teamUsage.UsageCost >= int64(teamConfig.Budget) {
@@ -139,6 +148,7 @@ func (rl *RateLimiterStore) calculateCost(promptTokens, completionTokens int, mo
 
 func (rl *RateLimiterStore) UpdateUsageCost(apiKey string, promptTokens, completionTokens int, modelName string) error {
 	cost := rl.calculateCost(promptTokens, completionTokens, modelName)
+	totalTokens := int64(promptTokens + completionTokens)
 
 	keyConfig, err := rl.Redis.GetKey(apiKey)
 	if err != nil {
@@ -151,6 +161,8 @@ func (rl *RateLimiterStore) UpdateUsageCost(apiKey string, promptTokens, complet
 	teamUsageKey := fmt.Sprintf("usage:team:%s", keyConfig.TeamID)
 	pipe.HIncrBy(rl.Redis.ctx, keyUsageKey, "usage_cost", cost)
 	pipe.HIncrBy(rl.Redis.ctx, teamUsageKey, "usage_cost", cost)
+	pipe.HIncrBy(rl.Redis.ctx, keyUsageKey, "minute_token_count", totalTokens)
+	pipe.HIncrBy(rl.Redis.ctx, teamUsageKey, "minute_token_count", totalTokens)
 	_, err = pipe.Exec(rl.Redis.ctx)
 
 	if err != nil {

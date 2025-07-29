@@ -172,6 +172,28 @@ func (a *AdminHandler) UpdateTeamRPM(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"message": "Team RPM updated successfully"})
 }
 
+func (a *AdminHandler) UpdateTeamTPM(w http.ResponseWriter, r *http.Request) {
+	teamID := chi.URLParam(r, "id")
+	limitStr := r.URL.Query().Get("limit")
+	limit, err := strconv.Atoi(limitStr)
+	if err != nil || limit < 0 {
+		http.Error(w, "Invalid or missing 'limit' query parameter", http.StatusBadRequest)
+		return
+	}
+	teamConfig, err := a.Redis.GetTeam(teamID)
+	if err != nil {
+		http.Error(w, "Team not found", http.StatusNotFound)
+		return
+	}
+	teamConfig.TokensPerMinute = limit
+	if err := a.Redis.SetTeam(teamID, *teamConfig); err != nil {
+		http.Error(w, "Failed to update team TPM", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"message": "Team TPM updated successfully"})
+}
+
 func (a *AdminHandler) UpdateTeamBudget(w http.ResponseWriter, r *http.Request) {
 	teamID := chi.URLParam(r, "id")
 	budgetStr := r.URL.Query().Get("budget")
@@ -314,6 +336,28 @@ func (a *AdminHandler) UpdateKeyRPM(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"message": "Key RPM updated successfully"})
+}
+
+func (a *AdminHandler) UpdateKeyTPM(w http.ResponseWriter, r *http.Request) {
+	key := chi.URLParam(r, "key")
+	limitStr := r.URL.Query().Get("limit")
+	limit, err := strconv.Atoi(limitStr)
+	if err != nil || limit < 0 {
+		http.Error(w, "Invalid or missing 'limit' query parameter", http.StatusBadRequest)
+		return
+	}
+	keyConfig, err := a.Redis.GetKey(key)
+	if err != nil {
+		http.Error(w, "Key not found", http.StatusNotFound)
+		return
+	}
+	keyConfig.TokensPerMinute = limit
+	if err := a.Redis.SetKey(key, *keyConfig); err != nil {
+		http.Error(w, "Failed to update key TPM", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"message": "Key TPM updated successfully"})
 }
 
 // Model Handlers (Unchanged)

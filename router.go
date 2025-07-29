@@ -32,6 +32,7 @@ func SetupRouter(limiter *RateLimiterStore) http.Handler {
 		r.Get("/teams", admin.ListTeams)
 		r.Delete("/teams/{id}", admin.DeleteTeam)
 		r.Put("/teams/{id}/rpm", admin.UpdateTeamRPM)
+		r.Put("/teams/{id}/tpm", admin.UpdateTeamTPM)
 		r.Put("/teams/{id}/budget", admin.UpdateTeamBudget)
 		r.Post("/teams/{id}/usage/reset", admin.ResetTeamLimit)
 
@@ -40,6 +41,7 @@ func SetupRouter(limiter *RateLimiterStore) http.Handler {
 		r.Put("/teams/{teamID}/keys/{key}", admin.UpdateKey)
 		r.Delete("/teams/{teamID}/keys/{key}", admin.DeleteKey)
 		r.Put("/teams/{teamID}/keys/{key}/rpm", admin.UpdateKeyRPM)
+		r.Put("/teams/{teamID}/keys/{key}/tpm", admin.UpdateKeyTPM)
 
 		r.Post("/models/{name}", admin.CreateModel)
 		r.Get("/models/{name}", admin.GetModel)
