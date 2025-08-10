@@ -1,29 +1,40 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 )
 
-// ConfigServer handles configuration management
+type EtcdSettings struct {
+	Endpoints          []string `json:"endpoints"`
+	DialTimeoutSeconds int      `json:"dial_timeout_seconds"`
+}
+
+type InitialConfig struct {
+	Listen string        `json:"listen"`
+	Redis  RedisSettings `json:"redis"`
+	Etcd   EtcdSettings  `json:"etcd"`
+}
+
 type ConfigServer struct {
 	server  *http.Server
 	gateway *Gateway
 }
 
-// NewConfigServer creates a new configuration server
 func NewConfigServer(gateway *Gateway) *ConfigServer {
 	return &ConfigServer{
 		gateway: gateway,
 	}
 }
 
-// Start initializes and starts the configuration server
 func (cs *ConfigServer) Start() {
 	configPort := os.Getenv("CONFIG_SERVER_PORT")
 	if configPort == "" {
@@ -39,7 +50,6 @@ func (cs *ConfigServer) Start() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	// Start config server in a goroutine
 	go func() {
 		log.Printf("Configuration server started on %s", configPort)
 		if err := cs.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -48,7 +58,6 @@ func (cs *ConfigServer) Start() {
 	}()
 }
 
-// setupRouter configures the chi router for the config server
 func (cs *ConfigServer) setupRouter() http.Handler {
 	r := chi.NewRouter()
 
@@ -65,14 +74,7 @@ func (cs *ConfigServer) setupRouter() http.Handler {
 		r.Post("/", cs.handleConfigEndpoint)
 	})
 
-	r.Get("/", cs.handleRootEndpoint)
-
 	return r
-}
-
-func (cs *ConfigServer) handleRootEndpoint(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(`{"service":"LLM Gateway Configuration Server","version":"1.0","endpoints":["/config","/health"]}`))
 }
 
 func (cs *ConfigServer) handleHealthCheck(w http.ResponseWriter, r *http.Request) {
@@ -101,27 +103,53 @@ func (cs *ConfigServer) handleConfigEndpoint(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	cfg, err := ParseConfigFromRequest(r)
+	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		log.Printf("Error parsing configuration: %v", err)
-		http.Error(w, "Invalid configuration: "+err.Error(), http.StatusBadRequest)
+		http.Error(w, "Failed to read request body: "+err.Error(), http.StatusBadRequest)
 		return
+	}
+	defer r.Body.Close()
+
+	var initialCfg InitialConfig
+	if err := json.Unmarshal(body, &initialCfg); err != nil {
+		http.Error(w, "Failed to parse initial JSON config: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if initialCfg.Listen == "" || initialCfg.Redis.Address == "" || len(initialCfg.Etcd.Endpoints) == 0 {
+		http.Error(w, "Invalid initial config: 'listen', 'redis.address', and 'etcd.endpoints' are required", http.StatusBadRequest)
+		return
+	}
+
+	log.Println("Loading configuration from etcd...")
+	etcdCfg, err := LoadConfigFromEtcd(initialCfg.Etcd)
+	if err != nil {
+		log.Printf("Error loading configuration from etcd: %v", err)
+		http.Error(w, "Failed to load config from etcd: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	finalCfg := &Config{
+		Listen: initialCfg.Listen,
+		Redis:  initialCfg.Redis,
+		Teams:  etcdCfg.Teams,
+		Models: etcdCfg.Models,
 	}
 
 	isReconfiguration := cs.gateway.IsConfigured()
 
-	if err := cs.processConfiguration(cfg); err != nil {
+	if err := cs.processConfiguration(finalCfg); err != nil {
 		log.Printf("Error processing configuration: %v", err)
 		http.Error(w, "Failed to process configuration: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	log.Println("Configuration successfully stored!")
+	log.Println("Configuration successfully loaded from etcd and stored in Redis!")
 
 	w.Header().Set("Content-Type", "application/json")
 	cs.sendConfigResponse(w, isReconfiguration)
 
-	cs.gateway.OnConfigReceived(cfg, isReconfiguration)
+	cs.gateway.OnConfigReceived(finalCfg, isReconfiguration)
 }
 
 func (cs *ConfigServer) processConfiguration(cfg *Config) error {

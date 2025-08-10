@@ -5,80 +5,10 @@
     "password": "",
     "database": 0
   },
-  "teams": {
-    "team-alpha": {
-      "rate_limit": {
-        "requests_per_minute": 1000,
-        "tokens_per_minute": 50000
-      },
-      "budget": 1500,
-      "keys": {
-        "test-key-123": {
-          "rate_limit": {
-            "requests_per_minute": 200,
-            "tokens_per_minute": 10000
-          },
-          "models": [
-            "gpt",
-            "mock"
-          ]
-        },
-        "another-key-456": {
-          "rate_limit": {
-            "requests_per_minute": 100,
-            "tokens_per_minute": 0
-          },
-          "models": [
-            "gpt"
-          ]
-        }
-      }
-    },
-    "team-beta": {
-      "rate_limit": {
-        "requests_per_minute": 500,
-        "tokens_per_minute": 25000
-      },
-      "budget": 2000,
-      "keys": {
-        "beta-key-789": {
-          "rate_limit": {
-            "requests_per_minute": 500,
-            "tokens_per_minute": 25000
-          },
-          "models": [
-            "mock"
-          ]
-        }
-      }
-    }
-  },
-  "models": {
-    "gpt": {
-      "providers": [
-        {
-          "name": "gpt",
-          "url": "http://127.0.0.1:5455",
-          "token": "openai-token"
-        }
-      ],
-      "pricing": {
-        "input_token_price": 0.03,
-        "output_token_price": 0.06
-      }
-    },
-    "mock": {
-      "providers": [
-        {
-          "name": "mock",
-          "url": "http://127.0.0.1:5455",
-          "token": "vllm-token"
-        }
-      ],
-      "pricing": {
-        "input_token_price": 1,
-        "output_token_price": 5
-      }
-    }
+  "etcd": {
+    "endpoints": [
+      "localhost:2379"
+    ],
+    "dial_timeout_seconds": 5
   }
 }
