@@ -7,21 +7,16 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-type EtcdSettings struct {
-	Endpoints          []string `json:"endpoints"`
-	DialTimeoutSeconds int      `json:"dial_timeout_seconds"`
-}
-
 type InitialConfig struct {
-	Listen string        `json:"listen"`
-	Redis  RedisSettings `json:"redis"`
-	Etcd   EtcdSettings  `json:"etcd"`
+	Listen string `json:"listen"`
+	Etcd   string `json:"etcd"`
 }
 
 type ConfigServer struct {
@@ -116,13 +111,26 @@ func (cs *ConfigServer) handleConfigEndpoint(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if initialCfg.Listen == "" || initialCfg.Redis.Address == "" || len(initialCfg.Etcd.Endpoints) == 0 {
-		http.Error(w, "Invalid initial config: 'listen', 'redis.address', and 'etcd.endpoints' are required", http.StatusBadRequest)
+	if initialCfg.Listen == "" || initialCfg.Etcd == "" {
+		http.Error(w, "Invalid initial config: 'listen' and 'etcd' are required", http.StatusBadRequest)
 		return
 	}
 
-	log.Println("Loading configuration from etcd...")
-	etcdCfg, err := LoadConfigFromEtcd(initialCfg.Etcd)
+	etcdSettings := EtcdSettings{
+		Endpoints:          strings.Split(initialCfg.Etcd, ","),
+		DialTimeoutSeconds: 5,
+	}
+
+	log.Println("Loading Redis configuration from etcd...")
+	redisSettings, err := LoadRedisConfigFromEtcd(etcdSettings)
+	if err != nil {
+		log.Printf("Error loading Redis configuration from etcd: %v", err)
+		http.Error(w, "Failed to load Redis config from etcd: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	log.Println("Loading main configuration from etcd...")
+	etcdCfg, err := LoadConfigFromEtcd(etcdSettings)
 	if err != nil {
 		log.Printf("Error loading configuration from etcd: %v", err)
 		http.Error(w, "Failed to load config from etcd: "+err.Error(), http.StatusInternalServerError)
@@ -131,10 +139,16 @@ func (cs *ConfigServer) handleConfigEndpoint(w http.ResponseWriter, r *http.Requ
 
 	finalCfg := &Config{
 		Listen: initialCfg.Listen,
-		Redis:  initialCfg.Redis,
+		Redis:  *redisSettings,
 		Teams:  etcdCfg.Teams,
 		Models: etcdCfg.Models,
-		Etcd:   initialCfg.Etcd,
+		Etcd:   etcdSettings,
+	}
+
+	if err := finalCfg.Validate(); err != nil {
+		log.Printf("Configuration validation failed: %v", err)
+		http.Error(w, "Invalid configuration loaded from etcd: "+err.Error(), http.StatusBadRequest)
+		return
 	}
 
 	isReconfiguration := cs.gateway.IsConfigured()

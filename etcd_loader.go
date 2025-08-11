@@ -14,6 +14,62 @@ import (
 
 const configPrefix = "/llm-gateway/"
 
+func LoadRedisConfigFromEtcd(settings EtcdSettings) (*RedisSettings, error) {
+	dialTimeout := time.Duration(settings.DialTimeoutSeconds) * time.Second
+	if dialTimeout == 0 {
+		dialTimeout = 5 * time.Second
+	}
+
+	cli, err := clientv3.New(clientv3.Config{
+		Endpoints:   settings.Endpoints,
+		DialTimeout: dialTimeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to etcd for redis config: %w", err)
+	}
+	defer cli.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	redisConfig := &RedisSettings{}
+
+	addrResp, err := cli.Get(ctx, "/llm-gateway/config/redis/address")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch redis address from etcd: %w", err)
+	}
+	if len(addrResp.Kvs) == 0 {
+		return nil, fmt.Errorf("redis address not found in etcd at /llm-gateway/config/redis/address")
+	}
+	redisConfig.Address = string(addrResp.Kvs[0].Value)
+
+	passResp, err := cli.Get(ctx, "/llm-gateway/config/redis/password")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch redis password from etcd: %w", err)
+	}
+	if len(passResp.Kvs) > 0 {
+		redisConfig.Password = string(passResp.Kvs[0].Value)
+	} else {
+		redisConfig.Password = ""
+	}
+
+	dbResp, err := cli.Get(ctx, "/llm-gateway/config/redis/database")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch redis database from etcd: %w", err)
+	}
+	if len(dbResp.Kvs) > 0 {
+		db, err := strconv.Atoi(string(dbResp.Kvs[0].Value))
+		if err != nil {
+			return nil, fmt.Errorf("invalid redis database value in etcd: %w", err)
+		}
+		redisConfig.Database = db
+	} else {
+		redisConfig.Database = 0
+	}
+
+	return redisConfig, nil
+}
+
 func LoadConfigFromEtcd(settings EtcdSettings) (*Config, error) {
 	dialTimeout := time.Duration(settings.DialTimeoutSeconds) * time.Second
 	if dialTimeout == 0 {
@@ -55,7 +111,7 @@ func LoadConfigFromEtcd(settings EtcdSettings) (*Config, error) {
 			continue
 		}
 
-		resourceType := parts[1] // "teams" or "models"
+		resourceType := parts[1] // "teams" or "models" or "config"
 
 		switch resourceType {
 		case "teams":

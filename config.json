@@ -1,14 +1,4 @@
 {
   "listen": ":8080",
-  "redis": {
-    "address": "localhost:6379",
-    "password": "",
-    "database": 0
-  },
-  "etcd": {
-    "endpoints": [
-      "localhost:2379"
-    ],
-    "dial_timeout_seconds": 5
-  }
+  "etcd": "localhost:2379"
 }

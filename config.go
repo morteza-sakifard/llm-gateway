@@ -1,12 +1,14 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"sync"
 )
+
+type EtcdSettings struct {
+	Endpoints          []string `json:"endpoints"`
+	DialTimeoutSeconds int      `json:"dial_timeout_seconds"`
+}
 
 type Config struct {
 	Listen string                 `json:"listen"`
@@ -65,65 +67,50 @@ var (
 	initOnce    sync.Once
 )
 
-// ParseConfigFromRequest parses and validates the configuration from an HTTP request
-func ParseConfigFromRequest(r *http.Request) (*Config, error) {
-	// Read request body
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read request body: %w", err)
-	}
-	defer r.Body.Close()
-
-	// Parse JSON
-	var cfg Config
-	if err := json.Unmarshal(body, &cfg); err != nil {
-		return nil, fmt.Errorf("failed to parse JSON: %w", err)
-	}
-
-	// Validate required fields
+func (cfg *Config) Validate() error {
 	if cfg.Listen == "" {
-		return nil, fmt.Errorf("listen address is required")
+		return fmt.Errorf("listen address is required")
 	}
 	if cfg.Redis.Address == "" {
-		return nil, fmt.Errorf("redis address is required")
+		return fmt.Errorf("redis address is required")
 	}
 	if len(cfg.Teams) == 0 {
-		return nil, fmt.Errorf("at least one team is required")
+		return fmt.Errorf("at least one team is required in etcd config")
 	}
 	if len(cfg.Models) == 0 {
-		return nil, fmt.Errorf("at least one model is required")
+		return fmt.Errorf("at least one model is required in etcd config")
 	}
 
 	// Validate team and key configurations
 	for teamName, teamConfig := range cfg.Teams {
 		if teamName == "" {
-			return nil, fmt.Errorf("team name cannot be empty")
+			return fmt.Errorf("team name cannot be empty")
 		}
 		if teamConfig.RateLimit.RequestsPerMinute <= 0 {
-			return nil, fmt.Errorf("team requests per minute (RPM) must be positive for team %s", teamName)
+			return fmt.Errorf("team requests per minute (RPM) must be positive for team %s", teamName)
 		}
 		if teamConfig.RateLimit.TokensPerMinute < 0 {
-			return nil, fmt.Errorf("team tokens per minute (TPM) must be non-negative for team %s", teamName)
+			return fmt.Errorf("team tokens per minute (TPM) must be non-negative for team %s", teamName)
 		}
 		if teamConfig.Budget <= 0 {
-			return nil, fmt.Errorf("team budget must be positive for team %s", teamName)
+			return fmt.Errorf("team budget must be positive for team %s", teamName)
 		}
 		if len(teamConfig.Keys) == 0 {
-			return nil, fmt.Errorf("team must have at least one key for team %s", teamName)
+			return fmt.Errorf("team must have at least one key for team %s", teamName)
 		}
 
 		for key, keyConfig := range teamConfig.Keys {
 			if key == "" {
-				return nil, fmt.Errorf("key cannot be empty for team %s", teamName)
+				return fmt.Errorf("key cannot be empty for team %s", teamName)
 			}
 			if keyConfig.RateLimit.RequestsPerMinute <= 0 {
-				return nil, fmt.Errorf("key requests per minute (RPM) must be positive for key %s", key)
+				return fmt.Errorf("key requests per minute (RPM) must be positive for key %s", key)
 			}
 			if keyConfig.RateLimit.TokensPerMinute < 0 {
-				return nil, fmt.Errorf("key tokens per minute (TPM) must be non-negative for key %s", key)
+				return fmt.Errorf("key tokens per minute (TPM) must be non-negative for key %s", key)
 			}
 			if len(keyConfig.Models) == 0 {
-				return nil, fmt.Errorf("key must have at least one model for key %s", key)
+				return fmt.Errorf("key must have at least one model for key %s", key)
 			}
 		}
 	}
@@ -131,25 +118,25 @@ func ParseConfigFromRequest(r *http.Request) (*Config, error) {
 	// Validate model configurations
 	for modelName, model := range cfg.Models {
 		if modelName == "" {
-			return nil, fmt.Errorf("model name cannot be empty")
+			return fmt.Errorf("model name cannot be empty")
 		}
 		if len(model.Providers) == 0 {
-			return nil, fmt.Errorf("model must have at least one provider for model %s", modelName)
+			return fmt.Errorf("model must have at least one provider for model %s", modelName)
 		}
 		for i, provider := range model.Providers {
 			if provider.Name == "" {
-				return nil, fmt.Errorf("provider name cannot be empty for model %s, provider %d", modelName, i)
+				return fmt.Errorf("provider name cannot be empty for model %s, provider %d", modelName, i)
 			}
 			if provider.URL == "" {
-				return nil, fmt.Errorf("provider URL cannot be empty for model %s, provider %s", modelName, provider.Name)
+				return fmt.Errorf("provider URL cannot be empty for model %s, provider %s", modelName, provider.Name)
 			}
 			if provider.Token == "" {
-				return nil, fmt.Errorf("provider token cannot be empty for model %s, provider %s", modelName, provider.Name)
+				return fmt.Errorf("provider token cannot be empty for model %s, provider %s", modelName, provider.Name)
 			}
 		}
 	}
 
-	return &cfg, nil
+	return nil
 }
 
 // InitializeRedisClient initializes the Redis client with given settings
