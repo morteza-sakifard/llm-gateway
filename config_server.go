@@ -134,6 +134,7 @@ func (cs *ConfigServer) handleConfigEndpoint(w http.ResponseWriter, r *http.Requ
 		Redis:  initialCfg.Redis,
 		Teams:  etcdCfg.Teams,
 		Models: etcdCfg.Models,
+		Etcd:   initialCfg.Etcd,
 	}
 
 	isReconfiguration := cs.gateway.IsConfigured()

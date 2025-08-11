@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// Gateway manages the lifecycle of both config and main servers
 type Gateway struct {
 	config         *Config
+	etcdSettings   EtcdSettings
 	configReceived bool
 	configMutex    sync.RWMutex
 	mainServer     *http.Server
@@ -19,7 +19,6 @@ type Gateway struct {
 	shutdownChan   chan struct{}
 }
 
-// NewGateway creates a new gateway instance
 func NewGateway() *Gateway {
 	return &Gateway{
 		configWaitChan: make(chan struct{}),
@@ -31,32 +30,24 @@ func NewGateway() *Gateway {
 func (g *Gateway) Start() {
 	log.Println("Waiting for configuration via POST /config endpoint...")
 
-	// Start configuration server first
 	g.startConfigServer()
 
-	// Wait for configuration to be received
 	<-g.configWaitChan
 	log.Println("Configuration received! Initializing main server...")
 
-	// Start the main server loop with restart capability
 	for {
-		// Start main server
 		g.startMainServer()
 
-		// Wait for shutdown signal
 		<-g.shutdownChan
 
-		// Gracefully shutdown the current main server
 		g.shutdownMainServer()
 
-		// Check if we should restart or exit
 		g.configMutex.RLock()
 		shouldRestart := g.configReceived
 		g.configMutex.RUnlock()
 
 		if shouldRestart {
 			log.Println("Restarting main server with new configuration...")
-			// Reset for next iteration
 			g.shutdownChan = make(chan struct{})
 		} else {
 			log.Println("Exiting application...")
@@ -78,13 +69,10 @@ func (g *Gateway) startMainServer() {
 		log.Fatal("Failed to get Redis client after configuration")
 	}
 
-	// Initialize Redis-based rate limiter store
 	limiterStore := NewRateLimiterStore(redisClient)
 
-	// Set up main router
 	r := SetupRouter(limiterStore)
 
-	// Create optimized HTTP server
 	g.mainServer = &http.Server{
 		Addr:              g.config.Listen,
 		Handler:           r,
@@ -94,7 +82,6 @@ func (g *Gateway) startMainServer() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	// Start main HTTP server
 	go func() {
 		log.Printf("Main proxy server started on %s", g.config.Listen)
 		if err := g.mainServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -121,17 +108,27 @@ func (g *Gateway) OnConfigReceived(cfg *Config, isReconfiguration bool) {
 	g.configMutex.Lock()
 	g.configReceived = true
 	g.config = cfg
+	g.etcdSettings = cfg.Etcd
 	g.configMutex.Unlock()
 
-	if isReconfiguration {
-		// Trigger graceful restart
+	if !isReconfiguration {
 		go func() {
-			time.Sleep(100 * time.Millisecond) // Give time for response to be sent
+			watcher, err := NewConfigWatcher(g.etcdSettings, GetRedisClient())
+			if err != nil {
+				log.Fatalf("FATAL: Could not start etcd watcher: %v", err)
+				return
+			}
+			watcher.Start()
+			log.Println("WARN: etcd watcher has stopped unexpectedly.")
+		}()
+
+		close(g.configWaitChan)
+
+	} else {
+		go func() {
+			time.Sleep(100 * time.Millisecond)
 			g.shutdownChan <- struct{}{}
 		}()
-	} else {
-		// Signal that configuration is ready for first start
-		close(g.configWaitChan)
 	}
 }
 

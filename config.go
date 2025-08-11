@@ -13,6 +13,7 @@ type Config struct {
 	Redis  RedisSettings          `json:"redis"`
 	Teams  map[string]TeamConfig  `json:"teams"`
 	Models map[string]ModelConfig `json:"models"`
+	Etcd   EtcdSettings           `json:"etcd"`
 }
 
 type RateLimitConfig struct {
