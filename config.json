@@ -1,4 +1,0 @@
-{
-  "listen": ":8080",
-  "etcd": "localhost:2379"
-}
