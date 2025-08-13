@@ -72,6 +72,9 @@ func (cw *ConfigWatcher) processEvent(event *clientv3.Event) error {
 		return cw.handleTeamOrKeyChange(event.Type, parts[2:], value)
 	case "models":
 		return cw.handleModelChange(event.Type, parts[2:], value)
+	case "config":
+		log.Printf("Core configuration change detected for key '%s'.", key)
+		return nil
 	default:
 		return fmt.Errorf("unknown resource type: %s", resourceType)
 	}
@@ -204,19 +207,11 @@ func parseModelField(model *ModelConfig, parts []string, value string) error {
 		}
 		model.Providers = providers
 	case "pricing":
-		priceType := parts[1]
-		price, err := strconv.ParseFloat(value, 64)
-		if err != nil {
-			return err
+		var pricingConfig PricingConfig
+		if err := json.Unmarshal([]byte(value), &pricingConfig); err != nil {
+			return fmt.Errorf("failed to unmarshal pricing JSON for watcher: %w", err)
 		}
-		if model.Pricing == nil {
-			model.Pricing = &PricingConfig{}
-		}
-		if priceType == "input_token_price" {
-			model.Pricing.InputTokenPrice = price
-		} else if priceType == "output_token_price" {
-			model.Pricing.OutputTokenPrice = price
-		}
+		model.Pricing = &pricingConfig
 	}
 	return nil
 }

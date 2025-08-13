@@ -32,39 +32,17 @@ func LoadRedisConfigFromEtcd(settings EtcdSettings) (*RedisSettings, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	resp, err := cli.Get(ctx, "/llm-gateway/config/redis")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch redis config from etcd: %w", err)
+	}
+	if len(resp.Kvs) == 0 {
+		return nil, fmt.Errorf("redis config not found in etcd at /llm-gateway/config/redis")
+	}
+
 	redisConfig := &RedisSettings{}
-
-	addrResp, err := cli.Get(ctx, "/llm-gateway/config/redis/address")
-	if err != nil {
-		return nil, fmt.Errorf("failed to fetch redis address from etcd: %w", err)
-	}
-	if len(addrResp.Kvs) == 0 {
-		return nil, fmt.Errorf("redis address not found in etcd at /llm-gateway/config/redis/address")
-	}
-	redisConfig.Address = string(addrResp.Kvs[0].Value)
-
-	passResp, err := cli.Get(ctx, "/llm-gateway/config/redis/password")
-	if err != nil {
-		return nil, fmt.Errorf("failed to fetch redis password from etcd: %w", err)
-	}
-	if len(passResp.Kvs) > 0 {
-		redisConfig.Password = string(passResp.Kvs[0].Value)
-	} else {
-		redisConfig.Password = ""
-	}
-
-	dbResp, err := cli.Get(ctx, "/llm-gateway/config/redis/database")
-	if err != nil {
-		return nil, fmt.Errorf("failed to fetch redis database from etcd: %w", err)
-	}
-	if len(dbResp.Kvs) > 0 {
-		db, err := strconv.Atoi(string(dbResp.Kvs[0].Value))
-		if err != nil {
-			return nil, fmt.Errorf("invalid redis database value in etcd: %w", err)
-		}
-		redisConfig.Database = db
-	} else {
-		redisConfig.Database = 0
+	if err := json.Unmarshal(resp.Kvs[0].Value, redisConfig); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal redis config JSON: %w", err)
 	}
 
 	return redisConfig, nil
@@ -210,28 +188,17 @@ func parseModelConfig(cfg *Config, parts []string, value string) error {
 	// Initialize model if it doesn't exist
 	model, ok := cfg.Models[modelName]
 	if !ok {
-		model = ModelConfig{Pricing: &PricingConfig{}}
+		model = ModelConfig{}
 	}
 
 	field := parts[1]
 	switch field {
 	case "pricing":
-		if len(parts) != 3 {
-			return fmt.Errorf("invalid pricing key structure")
+		var pricingConfig PricingConfig
+		if err := json.Unmarshal([]byte(value), &pricingConfig); err != nil {
+			return fmt.Errorf("failed to unmarshal pricing JSON: %w", err)
 		}
-		priceType := parts[2]
-		price, err := strconv.ParseFloat(value, 64)
-		if err != nil {
-			return err
-		}
-		if model.Pricing == nil {
-			model.Pricing = &PricingConfig{}
-		}
-		if priceType == "input_token_price" {
-			model.Pricing.InputTokenPrice = price
-		} else if priceType == "output_token_price" {
-			model.Pricing.OutputTokenPrice = price
-		}
+		model.Pricing = &pricingConfig
 	case "providers":
 		var providers []ProviderConfig
 		if err := json.Unmarshal([]byte(value), &providers); err != nil {
