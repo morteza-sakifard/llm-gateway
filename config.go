@@ -12,21 +12,21 @@ type EtcdSettings struct {
 
 type Config struct {
 	Listen string                 `json:"listen"`
-	Redis  RedisSettings          `json:"redis"`
-	Teams  map[string]TeamConfig  `json:"teams"`
-	Models map[string]ModelConfig `json:"models"`
-	Etcd   EtcdSettings           `json:"etcd"`
+	Redis  RedisSettings          `etcd:"config/redis"`
+	Teams  map[string]TeamConfig  `etcd:"teams"`
+	Models map[string]ModelConfig `etcd:"models"`
+	Etcd   EtcdSettings
 }
 
 type RateLimitConfig struct {
-	RequestsPerMinute int `json:"requests_per_minute"`
-	TokensPerMinute   int `json:"tokens_per_minute"`
+	RequestsPerMinute int `etcd:"requests_per_minute" json:"requests_per_minute"`
+	TokensPerMinute   int `etcd:"tokens_per_minute" json:"tokens_per_minute"`
 }
 
 type TeamConfig struct {
-	RateLimit RateLimitConfig      `json:"rate_limit"`
-	Budget    int                  `json:"budget"`
-	Keys      map[string]KeyConfig `json:"keys"`
+	RateLimit RateLimitConfig      `etcd:"rate_limit"`
+	Budget    int                  `etcd:"budget"`
+	Keys      map[string]KeyConfig `etcd:"keys"`
 }
 
 type RedisSettings struct {
@@ -37,13 +37,13 @@ type RedisSettings struct {
 
 type KeyConfig struct {
 	TeamID    string          `json:"team_id"`
-	RateLimit RateLimitConfig `json:"rate_limit"`
-	Models    []string        `json:"models"`
+	RateLimit RateLimitConfig `etcd:"rate_limit"`
+	Models    []string        `etcd:"models"`
 }
 
 type ModelConfig struct {
-	Providers []ProviderConfig `json:"providers"`
-	Pricing   *PricingConfig   `json:"pricing,omitempty"`
+	Providers []ProviderConfig `etcd:"providers"`
+	Pricing   *PricingConfig   `etcd:"pricing,omitempty"`
 }
 
 type ProviderConfig struct {
@@ -139,11 +139,14 @@ func (cfg *Config) Validate() error {
 	return nil
 }
 
-// InitializeRedisClient initializes the Redis client with given settings
 func InitializeRedisClient(redisSettings RedisSettings) error {
 	var initError error
 
+	initOnce = sync.Once{}
 	initOnce.Do(func() {
+		if redisClient != nil {
+			redisClient.Close()
+		}
 		redisClient = NewRedisConfig(redisSettings.Address, redisSettings.Password, redisSettings.Database)
 
 		// Test Redis connection
@@ -155,7 +158,6 @@ func InitializeRedisClient(redisSettings RedisSettings) error {
 	return initError
 }
 
-// GetRedisClient returns the Redis client instance
 func GetRedisClient() *RedisConfig {
 	return redisClient
 }
