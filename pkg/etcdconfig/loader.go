@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"go.etcd.io/etcd/api/v3/mvccpb"
-	clientv3 "go.etcd.io/etcd/client/v3"
 	"reflect"
 	"strconv"
 	"strings"
 	"sync"
+
+	"go.etcd.io/etcd/api/v3/mvccpb"
+	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
 const structTag = "etcd"
@@ -27,7 +28,7 @@ func New(cfg clientv3.Config) (*Loader, error) {
 	return &Loader{client: cli}, nil
 }
 
-// Load performs an initial load of all configuration values
+// Load performs an initial load of all configuration values from etcd.
 func (l *Loader) Load(ctx context.Context, prefix string, target interface{}) error {
 	rv := reflect.ValueOf(target)
 	if rv.Kind() != reflect.Ptr || rv.Elem().Kind() != reflect.Struct {
@@ -52,7 +53,7 @@ func (l *Loader) Load(ctx context.Context, prefix string, target interface{}) er
 	return nil
 }
 
-// Watch starts a long-running process to watch for changes
+// Watch starts a long-running process to watch for changes and update the target struct.
 func (l *Loader) Watch(ctx context.Context, prefix string, target interface{}, onChange func()) (<-chan error, error) {
 	rv := reflect.ValueOf(target)
 	if rv.Kind() != reflect.Ptr || rv.Elem().Kind() != reflect.Struct {
@@ -97,6 +98,7 @@ func (l *Loader) Watch(ctx context.Context, prefix string, target interface{}, o
 	return errChan, nil
 }
 
+// Close closes the etcd client connection.
 func (l *Loader) Close() error {
 	return l.client.Close()
 }
@@ -107,110 +109,150 @@ func setValueFromKey(v reflect.Value, keyParts []string, value string) error {
 	}
 
 	v = indirect(v)
-	if v.Kind() != reflect.Struct {
-		return fmt.Errorf("cannot set key on non-struct type: %s", v.Kind())
+
+	switch v.Kind() {
+	case reflect.Struct:
+		return setStructField(v, keyParts, value)
+	case reflect.Map:
+		return setMapValue(v, keyParts, value)
+	default:
+		return fmt.Errorf("cannot set key on non-struct/non-map type: %s", v.Kind())
 	}
+}
 
-	currentKeyPart := keyParts[0]
-	remainingParts := keyParts[1:]
-
+func setStructField(v reflect.Value, keyParts []string, value string) error {
 	for i := 0; i < v.NumField(); i++ {
 		field := v.Type().Field(i)
 		tag := field.Tag.Get(structTag)
-
-		// Match struct field tag
-		if tag == currentKeyPart {
-			return setValueFromKey(v.Field(i), remainingParts, value)
+		if tag == "" {
+			continue
 		}
 
-		// Handle map fields for dynamic keys (e.g., team names, model names)
-		if field.Type.Kind() == reflect.Map {
-			mapField := v.Field(i)
-			if mapField.IsNil() {
-				mapField.Set(reflect.MakeMap(field.Type))
-			}
+		tagParts := strings.Split(tag, ",")
+		tagPath := tagParts[0]
+		tagPathParts := strings.Split(tagPath, "/")
 
-			elemType := field.Type.Elem()
-			existingVal := mapField.MapIndex(reflect.ValueOf(currentKeyPart))
-
-			var nextVal reflect.Value
-			if existingVal.IsValid() {
-				nextVal = existingVal
-			} else {
-				if elemType.Kind() == reflect.Ptr {
-					nextVal = reflect.New(elemType.Elem())
-				} else {
-					nextVal = reflect.New(elemType).Elem()
-				}
-			}
-
-			if err := setValueFromKey(nextVal, remainingParts, value); err != nil {
-				return err
-			}
-
-			mapField.SetMapIndex(reflect.ValueOf(currentKeyPart), nextVal)
-			return nil
+		if len(keyParts) >= len(tagPathParts) && reflect.DeepEqual(keyParts[:len(tagPathParts)], tagPathParts) {
+			return setValueFromKey(v.Field(i), keyParts[len(tagPathParts):], value)
 		}
 	}
 
-	return fmt.Errorf("no field or map found for key part: %s", currentKeyPart)
+	for i := 0; i < v.NumField(); i++ {
+		field := v.Type().Field(i)
+		if field.Type.Kind() == reflect.Map && field.Tag.Get(structTag) == "" {
+			return setValueFromKey(v.Field(i), keyParts, value)
+		}
+	}
+
+	return fmt.Errorf("no field or map found for key part: %s", keyParts[0])
+}
+
+func setMapValue(v reflect.Value, keyParts []string, value string) error {
+	if v.IsNil() {
+		v.Set(reflect.MakeMap(v.Type()))
+	}
+
+	mapKey := keyParts[0]
+	elemType := v.Type().Elem()
+	mapKeyValue := reflect.ValueOf(mapKey)
+
+	existingVal := v.MapIndex(mapKeyValue)
+	var nextVal reflect.Value
+
+	if existingVal.IsValid() {
+		if existingVal.Kind() == reflect.Ptr {
+			nextVal = existingVal
+		} else if existingVal.CanAddr() {
+			nextVal = existingVal.Addr()
+		} else {
+			temp := reflect.New(elemType)
+			temp.Elem().Set(existingVal)
+			nextVal = temp
+		}
+	} else {
+		nextVal = reflect.New(elemType)
+	}
+
+	if err := setValueFromKey(nextVal, keyParts[1:], value); err != nil {
+		return err
+	}
+
+	if elemType.Kind() == reflect.Ptr {
+		v.SetMapIndex(mapKeyValue, nextVal)
+	} else {
+		v.SetMapIndex(mapKeyValue, nextVal.Elem())
+	}
+
+	return nil
 }
 
 func deleteValueFromKey(v reflect.Value, keyParts []string) error {
-	if len(keyParts) < 2 {
-		return fmt.Errorf("delete operation requires at least a map and a key")
+	if len(keyParts) == 0 {
+		return fmt.Errorf("delete operation requires a key path")
 	}
 
 	v = indirect(v)
-	if v.Kind() != reflect.Struct {
-		return fmt.Errorf("cannot delete from non-struct type: %s", v.Kind())
-	}
+	currentKeyPart := keyParts[0]
 
-	// Navigate to the map
-	targetMap := v
-	for i := 0; i < len(keyParts)-1; i++ {
-		part := keyParts[i]
-		found := false
-		for j := 0; j < targetMap.NumField(); j++ {
-			field := targetMap.Type().Field(j)
-			if field.Tag.Get(structTag) == part {
-				targetMap = indirect(targetMap.Field(j))
-				found = true
-				break
-			} else if field.Type.Kind() == reflect.Map {
-				mapField := indirect(targetMap.Field(j))
-				targetMap = indirect(mapField.MapIndex(reflect.ValueOf(part)))
-				if !targetMap.IsValid() {
-					return fmt.Errorf("key not found in map: %s", part)
-				}
-				found = true
-				break
+	switch v.Kind() {
+	case reflect.Map:
+		mapKeyValue := reflect.ValueOf(currentKeyPart)
+		if len(keyParts) == 1 {
+			v.SetMapIndex(mapKeyValue, reflect.Value{})
+			return nil
+		}
+
+		mapVal := v.MapIndex(mapKeyValue)
+		if !mapVal.IsValid() {
+			return fmt.Errorf("key not found in map for deletion: %s", currentKeyPart)
+		}
+		return deleteValueFromKey(mapVal, keyParts[1:])
+
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			field := v.Type().Field(i)
+			tag := field.Tag.Get(structTag)
+			tagParts := strings.Split(strings.Split(tag, ",")[0], "/")
+
+			if len(keyParts) >= len(tagParts) && reflect.DeepEqual(keyParts[:len(tagParts)], tagParts) {
+				return deleteValueFromKey(v.Field(i), keyParts[len(tagParts):])
 			}
 		}
-		if !found {
-			return fmt.Errorf("path not found: %s", part)
+
+		for i := 0; i < v.NumField(); i++ {
+			field := v.Type().Field(i)
+			if field.Type.Kind() == reflect.Map && !v.Field(i).IsNil() {
+				if err := deleteValueFromKey(v.Field(i), keyParts); err == nil {
+					return nil
+				}
+			}
 		}
 	}
 
-	// Delete the key from the map
-	if targetMap.Kind() == reflect.Map {
-		keyToDelete := reflect.ValueOf(keyParts[len(keyParts)-1])
-		targetMap.SetMapIndex(keyToDelete, reflect.Value{}) // Deletes the key
-		return nil
-	}
-
-	return fmt.Errorf("target for deletion is not a map")
+	return fmt.Errorf("path not found for deletion: %s", strings.Join(keyParts, "/"))
 }
 
 func unmarshalValue(field reflect.Value, value string) error {
-	field = indirect(field)
+	if field.Kind() == reflect.Ptr {
+		if field.IsNil() {
+			field.Set(reflect.New(field.Type().Elem()))
+		}
+		field = field.Elem()
+	}
+
 	if !field.CanSet() {
-		return fmt.Errorf("cannot set field value")
+		return fmt.Errorf("cannot set field value (is it addressable?)")
 	}
 
 	kind := field.Kind()
 
 	if kind == reflect.Struct || kind == reflect.Slice || kind == reflect.Map {
+		if field.CanAddr() {
+			if err := json.Unmarshal([]byte(value), field.Addr().Interface()); err != nil {
+				return fmt.Errorf("failed to unmarshal JSON: %w", err)
+			}
+			return nil
+		}
 		ptr := reflect.New(field.Type())
 		if err := json.Unmarshal([]byte(value), ptr.Interface()); err != nil {
 			return fmt.Errorf("failed to unmarshal JSON: %w", err)
