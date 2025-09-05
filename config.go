@@ -144,10 +144,9 @@ func InitializeRedisClient(redisSettings RedisSettings) error {
 
 	initOnce = sync.Once{}
 	initOnce.Do(func() {
-		if redisClient != nil {
-			redisClient.Close()
+		if redisClient == nil {
+			redisClient = NewRedisConfig(redisSettings.Address, redisSettings.Password, redisSettings.Database)
 		}
-		redisClient = NewRedisConfig(redisSettings.Address, redisSettings.Password, redisSettings.Database)
 
 		// Test Redis connection
 		if err := redisClient.Ping(); err != nil {
