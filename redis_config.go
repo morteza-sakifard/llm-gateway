@@ -39,11 +39,7 @@ func NewRedisConfig(addr, password string, db int) *RedisConfig {
 }
 
 func (r *RedisConfig) SetTeam(teamID string, teamConfig TeamConfig) error {
-	configToStore := map[string]interface{}{
-		"rate_limit": teamConfig.RateLimit,
-		"budget":     teamConfig.Budget,
-	}
-	data, err := json.Marshal(configToStore)
+	data, err := json.Marshal(teamConfig)
 	if err != nil {
 		return err
 	}

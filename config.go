@@ -24,9 +24,9 @@ type RateLimitConfig struct {
 }
 
 type TeamConfig struct {
-	RateLimit RateLimitConfig      `etcd:"rate_limit"`
-	Budget    int                  `etcd:"budget"`
-	Keys      map[string]KeyConfig `etcd:"keys"`
+	RateLimit RateLimitConfig      `etcd:"rate_limit" json:"rate_limit"`
+	Budget    int                  `etcd:"budget" json:"budget"`
+	Keys      map[string]KeyConfig `etcd:"keys" json:"keys,omitempty"`
 }
 
 type RedisSettings struct {
