@@ -161,9 +161,6 @@ func processConfiguration(cfg *Config) error {
 
 	log.Println("Storing models in Redis...")
 	for modelName, modelConfig := range cfg.Models {
-		if modelConfig.Pricing == nil {
-			modelConfig.Pricing = &defaultPricing
-		}
 		if err := redisClient.SetModel(modelName, modelConfig); err != nil {
 			return err
 		}

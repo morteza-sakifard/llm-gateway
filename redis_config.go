@@ -92,7 +92,8 @@ func (r *RedisConfig) GetTeamUsage(teamID string) (*TeamUsage, error) {
 		return &TeamUsage{
 			MinuteRequestCount:  0,
 			MinuteTokenCount:    0,
-			UsageCost:           0,
+			TotalInputTokens:    0,
+			TotalOutputTokens:   0,
 			LastMinuteResetTime: time.Now(),
 		}, nil
 	}
@@ -104,8 +105,11 @@ func (r *RedisConfig) GetTeamUsage(teamID string) (*TeamUsage, error) {
 	if val, ok := data["minute_token_count"]; ok {
 		usage.MinuteTokenCount = parseInt64(val)
 	}
-	if val, ok := data["usage_cost"]; ok {
-		usage.UsageCost = parseInt64(val)
+	if val, ok := data["total_input_tokens"]; ok {
+		usage.TotalInputTokens = parseInt64(val)
+	}
+	if val, ok := data["total_output_tokens"]; ok {
+		usage.TotalOutputTokens = parseInt64(val)
 	}
 	if val, ok := data["last_minute_reset_time"]; ok {
 		if t, err := time.Parse(time.RFC3339, val); err == nil {
@@ -222,7 +226,8 @@ func (r *RedisConfig) GetKeyUsage(key string) (*KeyUsage, error) {
 		return &KeyUsage{
 			MinuteRequestCount:  0,
 			MinuteTokenCount:    0,
-			UsageCost:           0,
+			TotalInputTokens:    0,
+			TotalOutputTokens:   0,
 			LastMinuteResetTime: now,
 		}, nil
 	}
@@ -234,8 +239,11 @@ func (r *RedisConfig) GetKeyUsage(key string) (*KeyUsage, error) {
 	if val, ok := data["minute_token_count"]; ok {
 		usage.MinuteTokenCount = parseInt64(val)
 	}
-	if val, ok := data["usage_cost"]; ok {
-		usage.UsageCost = parseInt64(val)
+	if val, ok := data["total_input_tokens"]; ok {
+		usage.TotalInputTokens = parseInt64(val)
+	}
+	if val, ok := data["total_output_tokens"]; ok {
+		usage.TotalOutputTokens = parseInt64(val)
 	}
 	if val, ok := data["last_minute_reset_time"]; ok {
 		if t, err := time.Parse(time.RFC3339, val); err == nil {
