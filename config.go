@@ -25,7 +25,6 @@ type RateLimitConfig struct {
 
 type TeamConfig struct {
 	RateLimit RateLimitConfig      `etcd:"rate_limit" json:"rate_limit"`
-	Budget    int                  `etcd:"budget" json:"budget"`
 	Keys      map[string]KeyConfig `etcd:"keys" json:"keys,omitempty"`
 }
 
@@ -43,23 +42,12 @@ type KeyConfig struct {
 
 type ModelConfig struct {
 	Providers []ProviderConfig `etcd:"providers"`
-	Pricing   *PricingConfig   `etcd:"pricing,omitempty"`
 }
 
 type ProviderConfig struct {
 	Name  string `json:"name"`
 	URL   string `json:"url"`
 	Token string `json:"token"`
-}
-
-type PricingConfig struct {
-	InputTokenPrice  float64 `json:"input_token_price"`
-	OutputTokenPrice float64 `json:"output_token_price"`
-}
-
-var defaultPricing = PricingConfig{
-	InputTokenPrice:  0.0015,
-	OutputTokenPrice: 0.002,
 }
 
 var (
@@ -91,9 +79,6 @@ func (cfg *Config) Validate() error {
 		}
 		if teamConfig.RateLimit.TokensPerMinute < 0 {
 			return fmt.Errorf("team tokens per minute (TPM) must be non-negative for team %s", teamName)
-		}
-		if teamConfig.Budget <= 0 {
-			return fmt.Errorf("team budget must be positive for team %s", teamName)
 		}
 		if len(teamConfig.Keys) == 0 {
 			return fmt.Errorf("team must have at least one key for team %s", teamName)
@@ -145,10 +130,10 @@ func InitializeRedisClient(redisSettings RedisSettings) error {
 	initOnce = sync.Once{}
 	initOnce.Do(func() {
 		if redisClient == nil {
-			redisClient = NewRedisConfig(redisSettings.Address, redisSettings.Password, redisSettings.Database)
+			redisClient = NewRedisConfig(
+				redisSettings.Address, redisSettings.Password, redisSettings.Database)
 		}
 
-		// Test Redis connection
 		if err := redisClient.Ping(); err != nil {
 			initError = fmt.Errorf("failed to connect to Redis: %w", err)
 		}

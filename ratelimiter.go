@@ -11,7 +11,8 @@ import (
 type KeyUsage struct {
 	MinuteRequestCount  int64     `json:"minute_request_count"`
 	MinuteTokenCount    int64     `json:"minute_token_count"`
-	UsageCost           int64     `json:"usage_cost"`
+	TotalInputTokens    int64     `json:"total_input_tokens"`
+	TotalOutputTokens   int64     `json:"total_output_tokens"`
 	LastMinuteResetTime time.Time `json:"last_minute_reset_time"`
 }
 
