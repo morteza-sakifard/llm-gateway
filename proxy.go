@@ -198,7 +198,7 @@ func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http
 		if strings.HasPrefix(line, "data: ") && !strings.HasPrefix(line, "data: [DONE]") {
 			if promptTokens, completionTokens, hasUsage, err := limiter.parseUsageFromStreamChunk(line); err == nil && hasUsage {
 				isUsageChunk = true
-				if err := limiter.UpdateUsageCost(apiKey, promptTokens, completionTokens, modelName); err != nil {
+				if err := limiter.UpdateTokenUsage(apiKey, promptTokens, completionTokens); err != nil {
 					log.Printf("Error updating token usage: %v", err)
 				}
 			}
@@ -237,7 +237,7 @@ func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Resp
 
 	// Extract usage information and update token usage
 	if promptTokens, completionTokens, err := limiter.parseUsageFromResponse(responseBody); err == nil {
-		if err := limiter.UpdateUsageCost(apiKey, promptTokens, completionTokens, modelName); err != nil {
+		if err := limiter.UpdateTokenUsage(apiKey, promptTokens, completionTokens); err != nil {
 			log.Printf("Error updating token usage: %v", err)
 		}
 	} else {

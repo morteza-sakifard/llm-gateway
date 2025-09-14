@@ -108,10 +108,6 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 	if teamConfig.RateLimit.TokensPerMinute > 0 && teamUsage.MinuteTokenCount >= int64(teamConfig.RateLimit.TokensPerMinute) {
 		return false, http.StatusTooManyRequests
 	}
-	if teamUsage.UsageCost >= int64(teamConfig.Budget) {
-		log.Printf("Team '%s' has exceeded its budget.", keyConfig.TeamID)
-		return false, http.StatusPaymentRequired
-	}
 
 	if err := rl.Redis.IncrementMinuteRequestCounter(apiKey); err != nil {
 		return false, http.StatusInternalServerError
@@ -125,30 +121,7 @@ func (rl *RateLimiterStore) AllowRequest(apiKey string) (bool, int) {
 	return true, http.StatusOK
 }
 
-func (rl *RateLimiterStore) calculateCost(promptTokens, completionTokens int, modelName string) int64 {
-	model, err := rl.Redis.GetModel(modelName)
-	tokenUnit := 1000000.0
-
-	if err != nil {
-		inputCost := float64(promptTokens) / tokenUnit * defaultPricing.InputTokenPrice
-		outputCost := float64(completionTokens) / tokenUnit * defaultPricing.OutputTokenPrice
-		return int64((inputCost + outputCost) * 100)
-	}
-
-	pricing := model.Pricing
-	if pricing == nil {
-		pricing = &defaultPricing
-	}
-
-	inputCost := float64(promptTokens) / tokenUnit * pricing.InputTokenPrice
-	outputCost := float64(completionTokens) / tokenUnit * pricing.OutputTokenPrice
-	totalCost := inputCost + outputCost
-
-	return int64(totalCost * 100)
-}
-
-func (rl *RateLimiterStore) UpdateUsageCost(apiKey string, promptTokens, completionTokens int, modelName string) error {
-	cost := rl.calculateCost(promptTokens, completionTokens, modelName)
+func (rl *RateLimiterStore) UpdateTokenUsage(apiKey string, promptTokens, completionTokens int) error {
 	totalTokens := int64(promptTokens + completionTokens)
 
 	keyConfig, err := rl.Redis.GetKey(apiKey)
@@ -160,14 +133,20 @@ func (rl *RateLimiterStore) UpdateUsageCost(apiKey string, promptTokens, complet
 	pipe := rl.Redis.client.Pipeline()
 	keyUsageKey := fmt.Sprintf("usage:%s", apiKey)
 	teamUsageKey := fmt.Sprintf("usage:team:%s", keyConfig.TeamID)
-	pipe.HIncrBy(rl.Redis.ctx, keyUsageKey, "usage_cost", cost)
-	pipe.HIncrBy(rl.Redis.ctx, teamUsageKey, "usage_cost", cost)
+
+	// Increment total token counts
+	pipe.HIncrBy(rl.Redis.ctx, keyUsageKey, "total_input_tokens", int64(promptTokens))
+	pipe.HIncrBy(rl.Redis.ctx, teamUsageKey, "total_input_tokens", int64(promptTokens))
+	pipe.HIncrBy(rl.Redis.ctx, keyUsageKey, "total_output_tokens", int64(completionTokens))
+	pipe.HIncrBy(rl.Redis.ctx, teamUsageKey, "total_output_tokens", int64(completionTokens))
+
+	// Increment minute token count for rate limiting
 	pipe.HIncrBy(rl.Redis.ctx, keyUsageKey, "minute_token_count", totalTokens)
 	pipe.HIncrBy(rl.Redis.ctx, teamUsageKey, "minute_token_count", totalTokens)
-	_, err = pipe.Exec(rl.Redis.ctx)
 
+	_, err = pipe.Exec(rl.Redis.ctx)
 	if err != nil {
-		log.Printf("Failed to update usage cost for key '%s' and team '%s': %v", apiKey, keyConfig.TeamID, err)
+		log.Printf("Failed to update token usage for key '%s' and team '%s': %v", apiKey, keyConfig.TeamID, err)
 	}
 	return err
 }
