@@ -1,4 +1,8 @@
-package main
+// Package proxy forwards OpenAI-compatible chat requests to backend LLM
+// providers. It selects a provider per model with round-robin balancing,
+// rewrites the public model name to the provider's name, and records token
+// usage for both streaming and non-streaming responses.
+package proxy
 
 import (
 	"bufio"
@@ -8,20 +12,31 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
+
+	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/auth"
+	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/config"
+	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/llmapi"
+	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/ratelimit"
+	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/storage"
 )
 
+// requestTimeout bounds a single upstream call.
+const requestTimeout = 120 * time.Second
+
+// BackendProxy is an OpenAI-compatible reverse proxy over Redis-configured
+// providers.
 type BackendProxy struct {
-	Redis      *RedisConfig
-	Client     *http.Client
-	bufferPool sync.Pool
+	store  *storage.Store
+	client *http.Client
 }
 
-func NewBackendProxy(redis *RedisConfig) *BackendProxy {
+// NewBackendProxy creates a proxy with a keep-alive transport tuned for many
+// concurrent long-lived streaming calls.
+func NewBackendProxy(store *storage.Store) *BackendProxy {
 	return &BackendProxy{
-		Redis: redis,
-		Client: &http.Client{
+		store: store,
+		client: &http.Client{
 			Transport: &http.Transport{
 				MaxIdleConns:           1000,
 				MaxIdleConnsPerHost:    500,
@@ -32,49 +47,41 @@ func NewBackendProxy(redis *RedisConfig) *BackendProxy {
 				ReadBufferSize:         32 * 1024,
 				MaxResponseHeaderBytes: 64 * 1024,
 			},
-			Timeout: 120 * time.Second,
-		},
-		bufferPool: sync.Pool{
-			New: func() interface{} {
-				return make([]byte, 0, 4096)
-			},
+			Timeout: requestTimeout,
 		},
 	}
 }
 
-func (p *BackendProxy) getNextProvider(modelName string) *ProviderConfig {
-	model, err := p.Redis.GetModel(modelName)
+// getNextProvider picks the next provider of a model in round-robin order;
+// falls back to the first provider if the shared counter cannot be read.
+func (p *BackendProxy) getNextProvider(modelName string) *config.ProviderConfig {
+	model, err := p.store.GetModel(modelName)
 	if err != nil {
 		log.Printf("Error getting model %s: %v", modelName, err)
 		return nil
 	}
 
-	counter, err := p.Redis.IncrementProviderCounter(modelName)
+	counter, err := p.store.IncrementProviderCounter(modelName)
 	if err != nil {
 		log.Printf("Error incrementing provider counter for %s: %v", modelName, err)
-		return &model.Providers[0] // Fallback to first provider
+		return &model.Providers[0]
 	}
-
-	providers := model.Providers
-	providerID := (counter - 1) % uint64(len(providers))
-	return &providers[providerID]
+	return &model.Providers[(counter-1)%uint64(len(model.Providers))]
 }
 
-func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc {
+// ProxyHandler is the main entry point: it authorizes the key, validates the
+// requested model, rewrites and forwards the request, and relays the answer
+// back while accounting usage.
+func (p *BackendProxy) ProxyHandler(limiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Fast path: check authorization first
-		apiKey := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		keyConfig, err := p.Redis.GetKey(apiKey)
+		apiKey := auth.BearerToken(r)
+
+		keyCfg, err := p.store.GetKey(apiKey)
 		if err != nil {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
 
-		// Get buffer from pool
-		buf := p.bufferPool.Get().([]byte)
-		defer p.bufferPool.Put(buf[:0])
-
-		// Read body efficiently
 		bodyBytes, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, "Bad Request", http.StatusBadRequest)
@@ -82,29 +89,18 @@ func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc 
 		}
 		r.Body.Close()
 
-		// Parse the full request body to check for streaming
 		var bodyData map[string]interface{}
 		if err := json.Unmarshal(bodyBytes, &bodyData); err != nil {
 			http.Error(w, "Bad Request", http.StatusBadRequest)
 			return
 		}
 
-		// Extract model name
 		modelName, ok := bodyData["model"].(string)
 		if !ok || modelName == "" {
 			http.Error(w, "Bad Request: model field is required", http.StatusBadRequest)
 			return
 		}
-
-		// Check if key is allowed to use this model
-		allowed := false
-		for _, allowedModel := range keyConfig.Models {
-			if allowedModel == modelName {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
+		if !ratelimit.ModelAllowed(keyCfg, modelName) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
@@ -115,7 +111,6 @@ func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc 
 			return
 		}
 
-		// Check if streaming is enabled and if the user originally requested usage data
 		isStreaming := false
 		if stream, ok := bodyData["stream"].(bool); ok && stream {
 			isStreaming = true
@@ -123,80 +118,75 @@ func (p *BackendProxy) ProxyHandler(limiter *RateLimiterStore) http.HandlerFunc 
 
 		userWantsUsage := false
 		if isStreaming {
-			// Check user's original request for the include_usage flag
 			if streamOptions, ok := bodyData["stream_options"].(map[string]interface{}); ok {
 				if includeUsage, ok := streamOptions["include_usage"].(bool); ok && includeUsage {
 					userWantsUsage = true
 				}
 			}
 
-			// Always force include_usage for the backend request to get metrics
+			// Always ask the backend for usage so the gateway can account it;
+			// the usage chunk is stripped below unless the user asked for it.
 			bodyData["stream"] = true
-			bodyData["stream_options"] = map[string]interface{}{
-				"include_usage": true,
-			}
+			bodyData["stream_options"] = map[string]interface{}{"include_usage": true}
 		}
 
-		// Replace model name with backend model name
-		originalModelName := modelName
 		bodyData["model"] = backend.Name
-
-		// Marshal the modified request body
 		body, err := json.Marshal(bodyData)
 		if err != nil {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
 
-		// Create request with optimized settings
 		targetURL := backend.URL + r.URL.Path
 		req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, bytes.NewReader(body))
 		if err != nil {
-			http.Error(w, "Bad Gateway", http.StatusBadGateway)
 			log.Println("Request creation error:", err)
+			http.Error(w, "Bad Gateway", http.StatusBadGateway)
 			return
 		}
 
-		// Copy headers efficiently
 		req.Header = r.Header.Clone()
 		req.Header.Set("Authorization", "Bearer "+backend.Token)
-		req.Header.Set("Content-Length", string(rune(len(body))))
 		req.Header.Set("Content-Type", "application/json")
 
-		// Make request
-		resp, err := p.Client.Do(req)
+		resp, err := p.client.Do(req)
 		if err != nil {
-			http.Error(w, "Bad Gateway", http.StatusBadGateway)
 			log.Println("Backend request error:", err)
+			http.Error(w, "Bad Gateway", http.StatusBadGateway)
 			return
 		}
 		defer resp.Body.Close()
 
-		// Handle streaming response
 		if isStreaming {
-			p.handleStreamingResponse(w, resp, apiKey, originalModelName, limiter, userWantsUsage)
+			p.handleStreamingResponse(w, resp, apiKey, modelName, limiter, userWantsUsage)
 		} else {
-			p.handleChatResponse(w, resp, apiKey, originalModelName, limiter)
+			p.handleChatResponse(w, resp, apiKey, modelName, limiter)
 		}
 	}
 }
 
-func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http.Response, apiKey, modelName string, limiter *RateLimiterStore, userWantsUsage bool) {
-	// Copy response headers
+// handleStreamingResponse relays SSE chunks one by one, updating usage from
+// the final usage chunk (forced on the backend) and hiding that chunk from
+// clients which did not ask for it.
+func (p *BackendProxy) handleStreamingResponse(
+	w http.ResponseWriter,
+	resp *http.Response,
+	apiKey, modelName string,
+	limiter *ratelimit.Limiter,
+	userWantsUsage bool,
+) {
 	for name, values := range resp.Header {
 		w.Header()[name] = values
 	}
 	w.WriteHeader(resp.StatusCode)
 
-	// Create a scanner to read the response line by line
 	scanner := bufio.NewScanner(resp.Body)
 	for scanner.Scan() {
 		line := scanner.Text()
-		isUsageChunk := false
 
-		// Check for usage information in streaming response to update internal stats
-		if strings.HasPrefix(line, "data: ") && !strings.HasPrefix(line, "data: [DONE]") {
-			if promptTokens, completionTokens, hasUsage, err := limiter.parseUsageFromStreamChunk(line); err == nil && hasUsage {
+		isUsageChunk := false
+		if strings.HasPrefix(line, "data: ") && line != "data: [DONE]" {
+			if promptTokens, completionTokens, hasUsage, err := llmapi.ParseStreamUsage(line); err == nil && hasUsage {
 				isUsageChunk = true
 				if err := limiter.UpdateTokenUsage(apiKey, promptTokens, completionTokens); err != nil {
 					log.Printf("Error updating token usage: %v", err)
@@ -208,26 +198,27 @@ func (p *BackendProxy) handleStreamingResponse(w http.ResponseWriter, resp *http
 			continue
 		}
 
-		// Write the line to the response writer
 		if _, err := w.Write([]byte(line + "\n")); err != nil {
 			log.Printf("Error writing streaming response: %v", err)
 			return
 		}
-
-		// Flush the response to ensure immediate delivery
 		if flusher, ok := w.(http.Flusher); ok {
 			flusher.Flush()
 		}
 	}
-
-	// Check for scanner errors
 	if err := scanner.Err(); err != nil {
 		log.Printf("Error reading streaming response: %v", err)
 	}
 }
 
-func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Response, apiKey, modelName string, limiter *RateLimiterStore) {
-	// Read response body first to extract usage information
+// handleChatResponse buffers a non-streaming response, accounts its usage and
+// rewrites the model field back to the public name before replying.
+func (p *BackendProxy) handleChatResponse(
+	w http.ResponseWriter,
+	resp *http.Response,
+	apiKey, modelName string,
+	limiter *ratelimit.Limiter,
+) {
 	responseBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		log.Printf("Error reading response body: %v", err)
@@ -235,55 +226,47 @@ func (p *BackendProxy) handleChatResponse(w http.ResponseWriter, resp *http.Resp
 		return
 	}
 
-	// Extract usage information and update token usage
-	if promptTokens, completionTokens, err := limiter.parseUsageFromResponse(responseBody); err == nil {
-		if err := limiter.UpdateTokenUsage(apiKey, promptTokens, completionTokens); err != nil {
-			log.Printf("Error updating token usage: %v", err)
-		}
-	} else {
-		log.Printf("Error parsing usage from response: %v", err)
+	promptTokens, completionTokens, parseErr := llmapi.ParseUsage(responseBody)
+	if parseErr != nil {
+		log.Printf("Error parsing usage from response: %v", parseErr)
+	} else if err := limiter.UpdateTokenUsage(apiKey, promptTokens, completionTokens); err != nil {
+		log.Printf("Error updating token usage: %v", err)
 	}
 
 	var jsonResponse map[string]interface{}
 	if err := json.Unmarshal(responseBody, &jsonResponse); err == nil {
 		jsonResponse["model"] = modelName
-
-		modifiedBody, err := json.Marshal(jsonResponse)
-		if err != nil {
-			log.Printf("Error marshalling modified response body: %v", err)
-		} else {
+		if modifiedBody, err := json.Marshal(jsonResponse); err == nil {
 			responseBody = modifiedBody
+		} else {
+			log.Printf("Error marshalling modified response body: %v", err)
 		}
 	} else {
 		log.Printf("Response is not valid JSON, passing it through without modification: %v", err)
 	}
 
-	// Copy response headers
 	for name, values := range resp.Header {
 		w.Header()[name] = values
 	}
-
 	w.Header().Del("Content-Length")
 	w.WriteHeader(resp.StatusCode)
 
-	// Write modified response body
 	if _, err := w.Write(responseBody); err != nil {
 		log.Printf("Error writing response body: %v", err)
 	}
 }
 
-// ListAvailableModelsHandler handles requests to list models available for a key.
+// ListAvailableModelsHandler answers GET /v1/models with the model list the
+// calling key is allowed to use.
 func (p *BackendProxy) ListAvailableModelsHandler(w http.ResponseWriter, r *http.Request) {
-	apiKey := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-
-	keyConfig, err := p.Redis.GetKey(apiKey)
+	keyCfg, err := p.store.GetKey(auth.BearerToken(r))
 	if err != nil {
 		http.Error(w, "Unauthorized: Invalid API key", http.StatusUnauthorized)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(keyConfig.Models); err != nil {
+	if err := json.NewEncoder(w).Encode(keyCfg.Models); err != nil {
 		log.Printf("Error encoding model list response: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 	}

@@ -1,15 +1,25 @@
-package main
+// Package config defines the gateway configuration model. The configuration
+// lives in etcd, is loaded with the etcd package (see internal/etcdconfig),
+// mirrored into Redis by the storage package, and hot-reloaded via etcd watch.
+package config
 
-import (
-	"fmt"
-	"sync"
-)
+import "fmt"
 
+// EtcdSettings describes how to reach the etcd cluster.
 type EtcdSettings struct {
 	Endpoints          []string `json:"endpoints"`
 	DialTimeoutSeconds int      `json:"dial_timeout_seconds"`
 }
 
+// RedisSettings describes the Redis instance used as runtime data store.
+type RedisSettings struct {
+	Address  string `json:"address"`
+	Password string `json:"password"`
+	Database int    `json:"database"`
+}
+
+// Config is the root configuration document loaded from etcd under a prefix
+// (by default /llm-gateway). Each field maps onto a subtree of that prefix.
 type Config struct {
 	Listen string                 `json:"listen"`
 	Redis  RedisSettings          `etcd:"config/redis"`
@@ -18,43 +28,40 @@ type Config struct {
 	Etcd   EtcdSettings
 }
 
+// RateLimitConfig holds per-minute rate limit values.
 type RateLimitConfig struct {
 	RequestsPerMinute int `etcd:"requests_per_minute" json:"requests_per_minute"`
 	TokensPerMinute   int `etcd:"tokens_per_minute" json:"tokens_per_minute"`
 }
 
+// TeamConfig groups API keys under shared team-wide rate limits.
 type TeamConfig struct {
 	RateLimit RateLimitConfig      `etcd:"rate_limit" json:"rate_limit"`
 	Keys      map[string]KeyConfig `etcd:"keys" json:"keys,omitempty"`
 }
 
-type RedisSettings struct {
-	Address  string `json:"address"`
-	Password string `json:"password"`
-	Database int    `json:"database"`
-}
-
+// KeyConfig is a single API key: its own limits plus the models it may use.
 type KeyConfig struct {
 	TeamID    string          `json:"team_id"`
 	RateLimit RateLimitConfig `etcd:"rate_limit"`
 	Models    []string        `etcd:"models"`
 }
 
+// ModelConfig maps a public model name onto one or more backend providers.
 type ModelConfig struct {
 	Providers []ProviderConfig `etcd:"providers"`
 }
 
+// ProviderConfig is one OpenAI-compatible backend serving the model.
 type ProviderConfig struct {
 	Name  string `json:"name"`
 	URL   string `json:"url"`
 	Token string `json:"token"`
 }
 
-var (
-	redisClient *RedisConfig
-	initOnce    sync.Once
-)
-
+// Validate checks the configuration for structural and semantic errors before
+// it is applied. It is also run on every etcd change; an invalid update is
+// rejected and the previous state keeps serving traffic.
 func (cfg *Config) Validate() error {
 	if cfg.Listen == "" {
 		return fmt.Errorf("listen address is required")
@@ -69,38 +76,36 @@ func (cfg *Config) Validate() error {
 		return fmt.Errorf("at least one model is required in etcd config")
 	}
 
-	// Validate team and key configurations
-	for teamName, teamConfig := range cfg.Teams {
+	for teamName, team := range cfg.Teams {
 		if teamName == "" {
 			return fmt.Errorf("team name cannot be empty")
 		}
-		if teamConfig.RateLimit.RequestsPerMinute <= 0 {
+		if team.RateLimit.RequestsPerMinute <= 0 {
 			return fmt.Errorf("team requests per minute (RPM) must be positive for team %s", teamName)
 		}
-		if teamConfig.RateLimit.TokensPerMinute < 0 {
+		if team.RateLimit.TokensPerMinute < 0 {
 			return fmt.Errorf("team tokens per minute (TPM) must be non-negative for team %s", teamName)
 		}
-		if len(teamConfig.Keys) == 0 {
+		if len(team.Keys) == 0 {
 			return fmt.Errorf("team must have at least one key for team %s", teamName)
 		}
 
-		for key, keyConfig := range teamConfig.Keys {
+		for key, keyCfg := range team.Keys {
 			if key == "" {
 				return fmt.Errorf("key cannot be empty for team %s", teamName)
 			}
-			if keyConfig.RateLimit.RequestsPerMinute <= 0 {
+			if keyCfg.RateLimit.RequestsPerMinute <= 0 {
 				return fmt.Errorf("key requests per minute (RPM) must be positive for key %s", key)
 			}
-			if keyConfig.RateLimit.TokensPerMinute < 0 {
+			if keyCfg.RateLimit.TokensPerMinute < 0 {
 				return fmt.Errorf("key tokens per minute (TPM) must be non-negative for key %s", key)
 			}
-			if len(keyConfig.Models) == 0 {
+			if len(keyCfg.Models) == 0 {
 				return fmt.Errorf("key must have at least one model for key %s", key)
 			}
 		}
 	}
 
-	// Validate model configurations
 	for modelName, model := range cfg.Models {
 		if modelName == "" {
 			return fmt.Errorf("model name cannot be empty")
@@ -122,26 +127,4 @@ func (cfg *Config) Validate() error {
 	}
 
 	return nil
-}
-
-func InitializeRedisClient(redisSettings RedisSettings) error {
-	var initError error
-
-	initOnce = sync.Once{}
-	initOnce.Do(func() {
-		if redisClient == nil {
-			redisClient = NewRedisConfig(
-				redisSettings.Address, redisSettings.Password, redisSettings.Database)
-		}
-
-		if err := redisClient.Ping(); err != nil {
-			initError = fmt.Errorf("failed to connect to Redis: %w", err)
-		}
-	})
-
-	return initError
-}
-
-func GetRedisClient() *RedisConfig {
-	return redisClient
 }
