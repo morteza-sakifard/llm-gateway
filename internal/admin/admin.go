@@ -14,8 +14,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/config"
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/storage"
+	"github.com/morteza-sakifard/llm-gateway/internal/config"
+	"github.com/morteza-sakifard/llm-gateway/internal/storage"
 )
 
 // Provider health status values.

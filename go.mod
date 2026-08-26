@@ -1,4 +1,4 @@
-module git.ai-platform.ir/sharifaiplatform/core/llmgateway
+module github.com/morteza-sakifard/llm-gateway
 
 go 1.24.4
 

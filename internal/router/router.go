@@ -9,11 +9,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/admin"
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/auth"
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/proxy"
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/ratelimit"
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/storage"
+	"github.com/morteza-sakifard/llm-gateway/internal/admin"
+	"github.com/morteza-sakifard/llm-gateway/internal/auth"
+	"github.com/morteza-sakifard/llm-gateway/internal/proxy"
+	"github.com/morteza-sakifard/llm-gateway/internal/ratelimit"
+	"github.com/morteza-sakifard/llm-gateway/internal/storage"
 )
 
 // requestTimeout matches the streaming write budget of chat completions.

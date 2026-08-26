@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/auth"
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/config"
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/llmapi"
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/ratelimit"
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/storage"
+	"github.com/morteza-sakifard/llm-gateway/internal/auth"
+	"github.com/morteza-sakifard/llm-gateway/internal/config"
+	"github.com/morteza-sakifard/llm-gateway/internal/llmapi"
+	"github.com/morteza-sakifard/llm-gateway/internal/ratelimit"
+	"github.com/morteza-sakifard/llm-gateway/internal/storage"
 )
 
 // requestTimeout bounds a single upstream call.

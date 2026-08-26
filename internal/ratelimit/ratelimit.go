@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/config"
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/storage"
+	"github.com/morteza-sakifard/llm-gateway/internal/config"
+	"github.com/morteza-sakifard/llm-gateway/internal/storage"
 )
 
 // window is the rate-limit granularity; counters are reset lazily after it elapses.

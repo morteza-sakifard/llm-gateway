@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/llmapi"
+	"github.com/morteza-sakifard/llm-gateway/internal/llmapi"
 )
 
 // Service generates mock completions within a token budget.

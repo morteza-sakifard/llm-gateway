@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/ratelimit"
+	"github.com/morteza-sakifard/llm-gateway/internal/ratelimit"
 )
 
 // DefaultAdminToken is used when ADMIN_TOKEN is not configured. Change it in

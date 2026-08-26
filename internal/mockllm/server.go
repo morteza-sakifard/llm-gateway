@@ -10,7 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/llmapi"
+	"github.com/morteza-sakifard/llm-gateway/internal/llmapi"
 )
 
 // chunkDelay simulates token generation time in streaming mode.

@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/mockllm"
+	"github.com/morteza-sakifard/llm-gateway/internal/mockllm"
 )
 
 type serverConfig struct {

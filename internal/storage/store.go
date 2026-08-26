@@ -20,7 +20,7 @@ import (
 
 	"github.com/go-redis/redis/v8"
 
-	"git.ai-platform.ir/sharifaiplatform/core/llmgateway/internal/config"
+	"github.com/morteza-sakifard/llm-gateway/internal/config"
 )
 
 // Redis hashes holding the configuration entities.
